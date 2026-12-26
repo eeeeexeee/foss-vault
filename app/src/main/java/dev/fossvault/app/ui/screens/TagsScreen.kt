@@ -130,7 +130,7 @@ fun TagsScreen(
                     showEditor = true
                 },
                 modifier = Modifier.height(36.dp),
-                shape = RoundedCornerShape(5.dp),
+                shape = RoundedCornerShape(0.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
             ) {

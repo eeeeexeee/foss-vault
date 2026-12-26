@@ -161,7 +161,7 @@ fun AppEditorDialog(
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 780.dp)
                 .imePadding(),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(0.dp),
             color = c.surface,
             border = BorderStroke(1.dp, c.borderStrong)
         ) {
@@ -289,11 +289,13 @@ fun AppEditorDialog(
                                 name = name.ifBlank { "FV" },
                                 iconUrl = iconUrl,
                                 source = source,
+                                category = "",
                                 status = status,
                                 aspectRatio = 1f,
-                                artworkScale = ArtworkScale.CROP,
-                                cornerRadiusDp = 6,
+                                artworkScale = ArtworkScale.FIT,
+                                cornerRadiusDp = 0,
                                 showSourceBadge = false,
+                                showCategoryWatermark = false,
                                 showStatusBadge = false
                             )
                         }

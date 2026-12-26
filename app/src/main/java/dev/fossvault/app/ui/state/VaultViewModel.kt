@@ -95,7 +95,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedSource = MutableStateFlow<AppSource?>(null)
     private val _selectedCategory = MutableStateFlow<String?>(null)
     private val _selectedStatusFilter = MutableStateFlow<AppStatus?>(null)
-    private val _sortOption = MutableStateFlow(SortOption.NEWEST)
+    private val _sortOption = MutableStateFlow(SortOption.INDEX)
     private val _selectedAppId = MutableStateFlow<Long?>(null)
     private val _isMultiSelectMode = MutableStateFlow(false)
     private val _selectedIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -164,6 +164,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             matchesSource && matchesCategory && matchesStatus && matchesQuery
         }.let { list ->
             when (filter.sort) {
+                SortOption.INDEX -> list.sortedBy { it.id }
                 SortOption.NEWEST -> list.sortedByDescending { it.createdAt }
                 SortOption.NAME_ASC -> list.sortedBy { it.name.lowercase() }
                 SortOption.STARS_DESC -> list.sortedByDescending { it.stars }

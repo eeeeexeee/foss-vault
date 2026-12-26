@@ -50,6 +50,7 @@ import coil.request.ImageRequest
 import dev.fossvault.app.data.model.AppSource
 import dev.fossvault.app.data.model.AppStatus
 import dev.fossvault.app.data.model.ArtworkScale
+import dev.fossvault.app.data.model.ArtworkStyle
 import dev.fossvault.app.data.model.TagEntity
 import dev.fossvault.app.data.model.TagIconType
 import dev.fossvault.app.ui.theme.VaultTheme
@@ -76,36 +77,43 @@ fun rememberNestedScrollIsolator(): NestedScrollConnection = remember {
 }
 
 /**
- * Crisp matte artwork frame with clean fallback typographic monogram (zero gradients),
- * honoring aspect ratio, Crop/Fit scaling, corner radius, and optional top-left badges.
+ * Swiss Brutalist framed thumbnail well matching the reference screenshot:
+ * - #141414 flat well with 1dp hairline border & 0dp default corners
+ * - Centered subtle 2-letter watermark monogram (SH, CA, OS, HE...) when no icon or Mono mode
+ * - Top-left sharp bordered source badge (GITHUB / F-DROID)
+ * - Bottom-right muted monospace category watermark (SYSTEM / PRIVACY / NAVIGATION...)
  */
 @Composable
 fun AppArtworkFrame(
     name: String,
     iconUrl: String,
     source: AppSource,
+    category: String,
     status: AppStatus,
     aspectRatio: Float,
     artworkScale: ArtworkScale,
+    artworkStyle: ArtworkStyle = ArtworkStyle.ICONS,
     cornerRadiusDp: Int,
     showSourceBadge: Boolean,
+    showCategoryWatermark: Boolean = true,
     showStatusBadge: Boolean,
     modifier: Modifier = Modifier
 ) {
     val c = VaultTheme.colors
     val shape = RoundedCornerShape(cornerRadiusDp.dp)
     val contentScale = if (artworkScale == ArtworkScale.CROP) ContentScale.Crop else ContentScale.Fit
+    val renderRealImage = artworkStyle == ArtworkStyle.ICONS && iconUrl.isNotBlank()
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
             .clip(shape)
-            .background(if (c.isDark) Color(0xFF1A1A1E) else Color(0xFFEBE8E0))
+            .background(if (c.isDark) Color(0xFF141414) else Color(0xFFECEAE4))
             .border(1.dp, c.hairline, shape)
     ) {
-        if (iconUrl.isNotBlank()) {
-            val padding = if (artworkScale == ArtworkScale.FIT) 12.dp else 0.dp
+        if (renderRealImage) {
+            val padding = if (artworkScale == ArtworkScale.FIT) 20.dp else 0.dp
             SubcomposeAsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(iconUrl)
@@ -116,49 +124,66 @@ fun AppArtworkFrame(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
-                loading = { MonogramFallback(name = name, source = source) },
-                error = { MonogramFallback(name = name, source = source) }
+                loading = { MonogramFallback(name = name) },
+                error = { MonogramFallback(name = name) }
             )
         } else {
-            MonogramFallback(name = name, source = source)
+            MonogramFallback(name = name)
         }
 
-        // Status & Source badges cleanly pinned to the top-left corner with uniform margins
+        // Top-left crisp bordered source (and optional status) badge
         if (showSourceBadge || (showStatusBadge && status != AppStatus.NONE && status != AppStatus.SAVED)) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(7.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (showSourceBadge) {
                     MicroBadge(
                         text = source.shortCode,
-                        bgColor = Color(source.badgeHex),
-                        textColor = Color(0xFFF5F3EE)
+                        bgColor = c.canvas.copy(alpha = 0.92f),
+                        textColor = c.inkPrimary,
+                        borderColor = c.borderStrong,
+                        cornerRadiusDp = (cornerRadiusDp / 2).coerceAtLeast(0)
                     )
                 }
                 if (showStatusBadge && status != AppStatus.NONE && status != AppStatus.SAVED) {
-                    val statusBg = when (status) {
+                    val statusBorder = when (status) {
                         AppStatus.FAVORITE -> c.signal
-                        AppStatus.INSTALLED -> Color(0xFF3E6B4B)
-                        AppStatus.ARCHIVED -> Color(0xFF3A3A40)
-                        else -> c.elevated
+                        AppStatus.INSTALLED -> c.success
+                        else -> c.borderStrong
                     }
                     MicroBadge(
                         text = status.displayName.uppercase(),
-                        bgColor = statusBg,
-                        textColor = Color(0xFFF5F3EE)
+                        bgColor = c.canvas.copy(alpha = 0.92f),
+                        textColor = statusBorder,
+                        borderColor = statusBorder.copy(alpha = 0.7f),
+                        cornerRadiusDp = (cornerRadiusDp / 2).coerceAtLeast(0)
                     )
                 }
             }
+        }
+
+        // Bottom-right subtle category watermark (exact reference placement)
+        if (showCategoryWatermark && category.isNotBlank()) {
+            Text(
+                text = category.uppercase(),
+                style = VaultType.MonoMicro.copy(letterSpacing = 1.2.sp),
+                color = c.inkTertiary.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            )
         }
     }
 }
 
 @Composable
-fun MonogramFallback(name: String, source: AppSource) {
+fun MonogramFallback(name: String) {
     val c = VaultTheme.colors
     val initials = remember(name) {
         val parts = name.trim().split(Regex("[\\s\\-_]+")).filter { it.isNotEmpty() }
@@ -168,27 +193,20 @@ fun MonogramFallback(name: String, source: AppSource) {
             else -> (parts[0].take(1) + parts[1].take(1)).uppercase()
         }
     }
-    // Muted architectural matte swatch (no gradients)
-    val swatchBg = if (c.isDark) {
-        Color(source.badgeHex).copy(alpha = 0.24f)
-    } else {
-        Color(source.badgeHex).copy(alpha = 0.14f)
-    }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(swatchBg),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = initials,
-            style = VaultType.Display.copy(
-                fontSize = 26.sp,
-                letterSpacing = (-0.8).sp,
-                fontWeight = FontWeight.Black
+            style = VaultType.Wordmark.copy(
+                fontSize = 44.sp,
+                lineHeight = 44.sp,
+                letterSpacing = (-1.2).sp,
+                fontWeight = FontWeight.ExtraBold
             ),
-            color = c.inkPrimary.copy(alpha = 0.85f),
+            color = c.monogramInk,
             maxLines = 1,
             softWrap = false
         )
@@ -200,17 +218,27 @@ fun MicroBadge(
     text: String,
     bgColor: Color,
     textColor: Color,
+    borderColor: Color = Color.Transparent,
+    cornerRadiusDp: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(cornerRadiusDp.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
+            .clip(shape)
             .background(bgColor)
-            .padding(horizontal = 5.dp, vertical = 2.dp)
+            .then(
+                if (borderColor != Color.Transparent) {
+                    Modifier.border(1.dp, borderColor, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = 6.dp, vertical = 3.dp)
     ) {
         Text(
             text = text,
-            style = VaultType.MonoMicro,
+            style = VaultType.MonoMicro.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
             color = textColor,
             maxLines = 1,
             softWrap = false
@@ -245,7 +273,7 @@ fun TagIconBadge(
                     .size(size)
                     .clip(CircleShape)
                     .background(Color(tag.colorHex))
-                    .border(0.5.dp, Color.Black.copy(alpha = 0.2f), CircleShape)
+                    .border(0.5.dp, Color.White.copy(alpha = 0.15f), CircleShape)
             )
         }
         TagIconType.URL -> {
@@ -307,7 +335,7 @@ fun TagIconBadge(
 }
 
 /**
- * Uniform segmented control with equal padding and inner gaps.
+ * Razor-sharp bordered segmented control with uniform spacing.
  */
 @Composable
 fun <T> SegmentedControl(
@@ -315,38 +343,46 @@ fun <T> SegmentedControl(
     selected: T,
     label: (T) -> String,
     onSelect: (T) -> Unit,
+    cornerRadiusDp: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val c = VaultTheme.colors
+    val shape = RoundedCornerShape(cornerRadiusDp.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(c.elevated)
-            .border(1.dp, c.hairline, RoundedCornerShape(6.dp))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+            .clip(shape)
+            .background(c.canvas)
+            .border(1.dp, c.borderStrong, shape)
     ) {
-        options.forEach { option ->
+        options.forEachIndexed { idx, option ->
             val isSelected = option == selected
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(4.dp))
                     .background(if (isSelected) c.accent else Color.Transparent)
                     .clickable { onSelect(option) }
-                    .padding(vertical = 7.dp, horizontal = 4.dp),
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = label(option),
-                    style = VaultType.MonoMeta.copy(
+                    text = label(option).uppercase(),
+                    style = VaultType.MonoMicro.copy(
+                        fontSize = 9.5.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     ),
                     color = if (isSelected) c.onAccent else c.inkSecondary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (idx < options.lastIndex) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(30.dp)
+                        .background(c.hairline)
                 )
             }
         }
@@ -361,15 +397,15 @@ fun <T> SegmentedControl(
 fun DestructiveConfirmDialog(
     title: String,
     message: String,
-    confirmLabel: String = "Confirm",
-    cancelLabel: String = "Cancel",
+    confirmLabel: String = "CONFIRM",
+    cancelLabel: String = "CANCEL",
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
     val c = VaultTheme.colors
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(0.dp),
             color = c.surface,
             border = BorderStroke(1.dp, c.borderStrong)
         ) {
@@ -377,8 +413,19 @@ fun DestructiveConfirmDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(modifier = Modifier.size(6.dp).background(c.danger))
+                    Text(
+                        text = "CONFIRM ACTION",
+                        style = VaultType.MonoMicro.copy(letterSpacing = 1.4.sp),
+                        color = c.danger
+                    )
+                }
                 Text(
                     text = title,
                     style = VaultType.Headline,
@@ -396,13 +443,13 @@ fun DestructiveConfirmDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.borderStrong),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = cancelLabel,
-                            style = VaultType.Label,
+                            text = cancelLabel.uppercase(),
+                            style = VaultType.MonoMeta,
                             color = c.inkPrimary,
                             maxLines = 1,
                             softWrap = false
@@ -413,7 +460,7 @@ fun DestructiveConfirmDialog(
                             onConfirm()
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(0.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = c.danger,
                             contentColor = Color.White
@@ -421,8 +468,8 @@ fun DestructiveConfirmDialog(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = confirmLabel,
-                            style = VaultType.Label.copy(fontWeight = FontWeight.SemiBold),
+                            text = confirmLabel.uppercase(),
+                            style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -459,7 +506,7 @@ fun MatteToggleRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    style = VaultType.MonoMeta.copy(fontSize = 10.5.sp),
+                    style = VaultType.MonoMeta.copy(fontSize = 10.sp),
                     color = c.inkTertiary
                 )
             }

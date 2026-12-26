@@ -6,12 +6,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class AppSource(val displayName: String, val shortCode: String, val badgeHex: Long) {
-    GITHUB("GitHub", "GH", 0xFF3A3A40),
-    FDROID("F-Droid", "FD", 0xFF4F7A5D),
-    GITLAB("GitLab", "GL", 0xFFB85D3B),
-    CODEBERG("Codeberg", "CB", 0xFF4B6D8A),
-    IZZYONDROID("IzzyOnDroid", "IZ", 0xFF8C6B43),
-    OTHER("Other", "WEB", 0xFF5D5952);
+    GITHUB("GitHub", "GITHUB", 0xFF0C0C0C),
+    FDROID("F-Droid", "F-DROID", 0xFF0C0C0C),
+    GITLAB("GitLab", "GITLAB", 0xFF0C0C0C),
+    CODEBERG("Codeberg", "CODEBERG", 0xFF0C0C0C),
+    IZZYONDROID("IzzyOnDroid", "IZZY", 0xFF0C0C0C),
+    OTHER("Other", "WEB", 0xFF0C0C0C);
 
     companion object {
         fun fromUrl(url: String): AppSource {
@@ -72,42 +72,55 @@ enum class AccentPreset(
     val lightOnPrimaryHex: Long,
     val signalHex: Long
 ) {
-    BONE("Bone", 0xFFECEAE4, 0xFF0E0E10, 0xFF141416, 0xFFF4F2ED, 0xFFD95F43),
-    TERRACOTTA("Terracotta", 0xFFD95F43, 0xFFFFFFFF, 0xFFC24C31, 0xFFFFFFFF, 0xFFD95F43),
-    SAGE("Sage", 0xFF7CA886, 0xFF0E0E10, 0xFF3E6B4B, 0xFFFFFFFF, 0xFF7CA886),
-    STEEL("Steel", 0xFF7A9AB5, 0xFF0E0E10, 0xFF3B5A73, 0xFFFFFFFF, 0xFF7A9AB5)
+    CHARTREUSE("Acid", 0xFFFFFFFF, 0xFF0C0C0C, 0xFF0E0E0E, 0xFFFFFFFF, 0xFFD8E800),
+    TERRACOTTA("Coral", 0xFFFFFFFF, 0xFF0C0C0C, 0xFF0E0E0E, 0xFFFFFFFF, 0xFFD95F43),
+    SAGE("Sage", 0xFFFFFFFF, 0xFF0C0C0C, 0xFF0E0E0E, 0xFFFFFFFF, 0xFF7CA886),
+    MONO("Mono", 0xFFFFFFFF, 0xFF0C0C0C, 0xFF0E0E0E, 0xFFFFFFFF, 0xFF8A8A8A)
+}
+
+@Serializable
+enum class ArtworkStyle(val label: String) {
+    ICONS("Icons"),
+    MONOGRAM("Mono")
 }
 
 @Serializable
 enum class CardAspectRatio(val label: String, val ratio: Float) {
-    SQUARE("1:1", 1f),
+    WIDE("16:9", 16f / 9.5f),
     FOUR_THREE("4:3", 4f / 3f),
-    WIDE("16:9", 16f / 9f),
+    SQUARE("1:1", 1f),
     THREE_FOUR("3:4", 3f / 4f),
     TWO_THREE("2:3", 2f / 3f)
 }
 
 @Serializable
 enum class ArtworkScale(val label: String) {
-    CROP("Crop"),
-    FIT("Fit")
+    FIT("Fit"),
+    CROP("Crop")
 }
 
 @Serializable
-enum class CardDensity(val label: String, val phoneColumns: Int, val tabletColumns: Int, val largeTabletColumns: Int, val cardPaddingDp: Int) {
-    COMPACT("Compact", 2, 3, 3, 10),
-    REGULAR("Regular", 2, 2, 3, 14),
-    SPACIOUS("Spacious", 1, 2, 2, 18)
+enum class CardDensity(
+    val label: String,
+    val phoneColumns: Int,
+    val tabletColumns: Int,
+    val largeTabletColumns: Int,
+    val cardGapDp: Int
+) {
+    COMPACT("Compact", 2, 2, 3, 18),
+    REGULAR("Regular", 1, 2, 3, 24),
+    SPACIOUS("Spacious", 1, 2, 2, 30)
 }
 
 @Serializable
 enum class LayoutMode(val label: String) {
-    GRID("Grid"),
-    INDEX("Index")
+    GRID("GRID"),
+    INDEX("INDEX")
 }
 
 @Serializable
 enum class SortOption(val label: String) {
+    INDEX("Index"),
     NEWEST("Newest"),
     NAME_ASC("Name A–Z"),
     STARS_DESC("Stars"),
@@ -124,8 +137,8 @@ data class AppEntry(
     val iconUrl: String = "",
     val description: String = "",
     val source: String = AppSource.OTHER.name,
-    val category: String = "Other",
-    val tags: String = "", // comma-separated tags
+    val category: String = "Utility",
+    val tags: String = "",
     val license: String = "",
     val stars: Int = 0,
     val latestVersion: String = "",
@@ -141,6 +154,26 @@ data class AppEntry(
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+
+    /**
+     * Compact archive path shown in the card footer (e.g. `RikkaApps/Shizuku` or `packages/net.osmand.plus`).
+     */
+    val repoSlug: String
+        get() {
+            val cleaned = url
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .removePrefix("www.")
+                .trimEnd('/')
+            val slash = cleaned.indexOf('/')
+            if (slash == -1) return cleaned
+            val path = cleaned.substring(slash + 1)
+            return when {
+                cleaned.startsWith("f-droid.org/") -> path.removePrefix("en/")
+                path.isNotBlank() -> path.split("/").take(2).joinToString("/")
+                else -> cleaned
+            }
+        }
 }
 
 @Serializable
@@ -148,24 +181,24 @@ data class AppEntry(
 data class TagEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val colorHex: Long = 0xFF6B6A66,
-    val iconType: String = TagIconType.COLOR.name,
-    val iconValue: String = "", // URL or local absolute file path in filesDir/tag_icons/
-    val cornerRadiusOverride: Int = -1, // -1 means inherit global corner radius
+    val colorHex: Long = 0xFF8A8A8A,
+    val iconType: String = TagIconType.NONE.name,
+    val iconValue: String = "",
+    val cornerRadiusOverride: Int = -1,
     val isCategory: Boolean = true
 ) {
     val parsedIconType: TagIconType
-        get() = TagIconType.entries.firstOrNull { it.name == iconType } ?: TagIconType.COLOR
+        get() = TagIconType.entries.firstOrNull { it.name == iconType } ?: TagIconType.NONE
 }
 
 @Serializable
 @Entity(tableName = "auto_tag_rules")
 data class AutoTagRule(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val urlSubstring: String, // raw unquoted substring match
+    val urlSubstring: String,
     val assignCategory: String = "",
     val assignTag: String = "",
-    val assignSource: String = "", // optional override
+    val assignSource: String = "",
     val enabled: Boolean = true
 )
 
@@ -173,13 +206,13 @@ data class AutoTagRule(
 @Entity(tableName = "banned_strings")
 data class BannedString(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val pattern: String, // raw unquoted case-insensitive string to strip
+    val pattern: String,
     val enabled: Boolean = true
 )
 
 @Serializable
 data class BackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAt: Long = System.currentTimeMillis(),
     val apps: List<AppEntry> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
@@ -189,24 +222,28 @@ data class BackupPayload(
 
 data class VaultSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val accentPreset: AccentPreset = AccentPreset.BONE,
+    val accentPreset: AccentPreset = AccentPreset.CHARTREUSE,
     val layoutMode: LayoutMode = LayoutMode.GRID,
-    val cardAspectRatio: CardAspectRatio = CardAspectRatio.FOUR_THREE,
-    val artworkScale: ArtworkScale = ArtworkScale.CROP,
+    val artworkStyle: ArtworkStyle = ArtworkStyle.ICONS,
+    val cardAspectRatio: CardAspectRatio = CardAspectRatio.WIDE,
+    val artworkScale: ArtworkScale = ArtworkScale.FIT,
     val cardDensity: CardDensity = CardDensity.REGULAR,
-    val globalCornerRadiusDp: Int = 8,
+    val globalCornerRadiusDp: Int = 0,
     // Bar & UI element visibility toggles
     val showStatsStrip: Boolean = true,
     val showSearchBar: Boolean = true,
-    val showSourceBar: Boolean = true,
+    val showTelemetryBar: Boolean = true,
+    val showSourceBar: Boolean = false,
     val showCategoryBar: Boolean = true,
     val showCardIndexNumbers: Boolean = true,
     val showCardDescriptions: Boolean = true,
-    val showCardTags: Boolean = true,
+    val showCardTags: Boolean = false,
     val showLicenseAndStars: Boolean = true,
     val showSourceBadgeOnArt: Boolean = true,
-    val showStatusBadgeOnArt: Boolean = true,
-    val showTagIcons: Boolean = true,
+    val showCategoryWatermarkOnArt: Boolean = true,
+    val showStatusBadgeOnArt: Boolean = false,
+    val showTagIcons: Boolean = false,
+    val showRepoSlugInFooter: Boolean = true,
     val compactOpenButton: Boolean = false,
     // Interaction & safety QoL toggles
     val hapticFeedback: Boolean = true,

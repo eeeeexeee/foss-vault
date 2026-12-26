@@ -23,8 +23,8 @@
     <path
         android:pathData="M54,54 L74,54 L74,74 L54,74 Z"
         android:fillColor="#ECEAE4" />
-    <!-- Signature terracotta archive dot -->
+    <!-- Signature acid-chartreuse archive square marker -->
     <path
-        android:pathData="M44,44 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"
-        android:fillColor="#D95F43" />
+        android:pathData="M40,40 L48,40 L48,48 L40,48 Z"
+        android:fillColor="#D8E800" />
 </vector>

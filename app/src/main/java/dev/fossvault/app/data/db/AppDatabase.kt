@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
         AutoTagRule::class,
         BannedString::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

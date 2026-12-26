@@ -123,11 +123,14 @@ fun AppDetailInspector(
                 name = entry.name,
                 iconUrl = entry.iconUrl,
                 source = entry.parsedSource,
+                category = entry.category,
                 status = entry.parsedStatus,
-                aspectRatio = settings.cardAspectRatio.ratio.coerceIn(0.85f, 1.8f),
+                aspectRatio = settings.cardAspectRatio.ratio.coerceIn(0.85f, 1.85f),
                 artworkScale = settings.artworkScale,
+                artworkStyle = settings.artworkStyle,
                 cornerRadiusDp = cornerRadiusDp,
                 showSourceBadge = true,
+                showCategoryWatermark = settings.showCategoryWatermarkOnArt,
                 showStatusBadge = true
             )
 
@@ -162,7 +165,7 @@ fun AppDetailInspector(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp),
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(0.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = c.accent,
                     contentColor = c.onAccent

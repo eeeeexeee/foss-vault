@@ -18,8 +18,9 @@ import dev.fossvault.app.data.model.AccentPreset
 import dev.fossvault.app.data.model.ThemeMode
 
 /**
- * Editorial matte design tokens inspired by Swiss utilitarian directories.
- * Strictly flat: zero neon gradients, zero glassmorphism, 1dp hairlines everywhere.
+ * Swiss Brutalist Archive Index tokens matching the reference Awwwards aesthetic:
+ * pure matte #0C0C0C canvas, #141414 framed thumbnail wells, crisp 1dp #222222 hairlines,
+ * inverted #FFFFFF / #0C0C0C actions, and a surgical #D8E800 square index marker.
  */
 @Immutable
 data class VaultColors(
@@ -32,6 +33,7 @@ data class VaultColors(
     val inkPrimary: Color,
     val inkSecondary: Color,
     val inkTertiary: Color,
+    val monogramInk: Color,
     val accent: Color,
     val onAccent: Color,
     val signal: Color,
@@ -43,101 +45,111 @@ data class VaultColors(
 
 private val DarkBase = VaultColors(
     isDark = true,
-    canvas = Color(0xFF0E0E10),
-    surface = Color(0xFF161618),
-    elevated = Color(0xFF1E1E22),
-    hairline = Color(0xFF262629),
-    borderStrong = Color(0xFF3A3A40),
-    inkPrimary = Color(0xFFF2F0EB),
-    inkSecondary = Color(0xFF9C9A94),
-    inkTertiary = Color(0xFF6B6A66),
-    accent = Color(0xFFECEAE4),
-    onAccent = Color(0xFF0E0E10),
-    signal = Color(0xFFD95F43),
+    canvas = Color(0xFF0C0C0C),
+    surface = Color(0xFF121212),
+    elevated = Color(0xFF171717),
+    hairline = Color(0xFF222222),
+    borderStrong = Color(0xFF333333),
+    inkPrimary = Color(0xFFF5F5F5),
+    inkSecondary = Color(0xFF8C8C8C),
+    inkTertiary = Color(0xFF5A5A5A),
+    monogramInk = Color(0xFF2E2E30),
+    accent = Color(0xFFFFFFFF),
+    onAccent = Color(0xFF0C0C0C),
+    signal = Color(0xFFD8E800),
     danger = Color(0xFFE0645C),
-    dangerSurface = Color(0xFF2A1918),
-    success = Color(0xFF7CA886),
-    warning = Color(0xFFD4A74F)
+    dangerSurface = Color(0xFF221312),
+    success = Color(0xFF8AC47A),
+    warning = Color(0xFFD8E800)
 )
 
 private val LightBase = VaultColors(
     isDark = false,
-    canvas = Color(0xFFF4F2ED),
+    canvas = Color(0xFFF4F3EF),
     surface = Color(0xFFFFFFFF),
-    elevated = Color(0xFFEAE7E0),
-    hairline = Color(0xFFDCD8CE),
-    borderStrong = Color(0xFFB9B4A7),
-    inkPrimary = Color(0xFF141416),
-    inkSecondary = Color(0xFF56544E),
-    inkTertiary = Color(0xFF817E76),
-    accent = Color(0xFF141416),
-    onAccent = Color(0xFFF4F2ED),
-    signal = Color(0xFFC24C31),
+    elevated = Color(0xFFECEBE6),
+    hairline = Color(0xFFD8D6CF),
+    borderStrong = Color(0xFFB5B2A8),
+    inkPrimary = Color(0xFF0E0E0E),
+    inkSecondary = Color(0xFF55544E),
+    inkTertiary = Color(0xFF85837C),
+    monogramInk = Color(0xFFD2D0C8),
+    accent = Color(0xFF0E0E0E),
+    onAccent = Color(0xFFFFFFFF),
+    signal = Color(0xFF9BAA00),
     danger = Color(0xFFB93B32),
     dangerSurface = Color(0xFFFBECEB),
     success = Color(0xFF3E6B4B),
-    warning = Color(0xFF9A7120)
+    warning = Color(0xFF8A7A12)
 )
 
 val LocalVaultColors = staticCompositionLocalOf { DarkBase }
 
 object VaultType {
-    val Display = TextStyle(
+    val Wordmark = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Black,
-        fontSize = 22.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.6).sp
+        fontSize = 30.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.8).sp
+    )
+    val Display = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.4).sp
     )
     val Headline = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
-        lineHeight = 23.sp,
+        lineHeight = 22.sp,
         letterSpacing = (-0.3).sp
     )
     val Title = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
+        fontSize = 16.sp,
         lineHeight = 20.sp,
-        letterSpacing = (-0.15).sp
+        letterSpacing = (-0.2).sp
     )
     val Body = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
+        fontSize = 13.sp,
         lineHeight = 19.sp
     )
     val Label = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.5.sp,
-        lineHeight = 16.sp
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.8.sp,
+        fontFeatureSettings = "tnum"
     )
-    // Tabular monospace styles so counters, index numbers, stars, dates never jitter
     val MonoStat = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 18.sp,
         lineHeight = 22.sp,
-        letterSpacing = (-0.4).sp,
+        letterSpacing = (-0.2).sp,
         fontFeatureSettings = "tnum"
     )
     val MonoMeta = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 10.5.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.6.sp,
         fontFeatureSettings = "tnum"
     )
     val MonoMicro = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 9.5.sp,
         lineHeight = 12.sp,
-        letterSpacing = 0.8.sp,
+        letterSpacing = 1.0.sp,
         fontFeatureSettings = "tnum"
     )
 }

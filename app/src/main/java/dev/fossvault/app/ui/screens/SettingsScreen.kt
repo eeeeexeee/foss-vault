@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.fossvault.app.data.model.AccentPreset
 import dev.fossvault.app.data.model.ArtworkScale
+import dev.fossvault.app.data.model.ArtworkStyle
 import dev.fossvault.app.data.model.AutoTagRule
 import dev.fossvault.app.data.model.BannedString
 import dev.fossvault.app.data.model.CardAspectRatio
@@ -84,6 +85,7 @@ fun SettingsScreen(
     onCleanExistingLibrary: () -> Unit,
     onExportJson: () -> Unit,
     onImportJson: () -> Unit,
+    onOpenTagManager: () -> Unit,
     onResetSettings: () -> Unit,
     onRestoreSamples: () -> Unit,
     onWipeAllData: () -> Unit,
@@ -185,6 +187,14 @@ fun SettingsScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    LabeledControl("THUMBNAIL STYLE") {
+                        SegmentedControl(
+                            options = ArtworkStyle.entries,
+                            selected = s.artworkStyle,
+                            label = { it.label },
+                            onSelect = { style -> onUpdateSettings { it.copy(artworkStyle = style) } }
+                        )
+                    }
                     LabeledControl("CARD ASPECT RATIO") {
                         SegmentedControl(
                             options = CardAspectRatio.entries,
@@ -221,6 +231,20 @@ fun SettingsScreen(
                             )
                         )
                     }
+                    OutlinedButton(
+                        onClick = onOpenTagManager,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(0.dp),
+                        border = BorderStroke(1.dp, c.borderStrong)
+                    ) {
+                        Text(
+                            text = "MANAGE TAGS, ICONS & RADIUS OVERRIDES",
+                            style = VaultType.MonoMeta,
+                            color = c.inkPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
@@ -229,11 +253,23 @@ fun SettingsScreen(
             item {
                 SectionHeader("03 / BARS & CARD ELEMENTS")
                 Column(modifier = Modifier.background(c.surface)) {
-                    MatteToggleRow("Stats strip", "Total, sources, favorites, and installed counters", s.showStatsStrip) { v ->
+                    MatteToggleRow("Telemetry sub-bar", "ACTIVE FILTER | RESULTS | STORAGE strip", s.showTelemetryBar) { v ->
+                        onUpdateSettings { it.copy(showTelemetryBar = v) }
+                    }
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Sidebar KPI counters", "ENTRIES & SHOWING counters", s.showStatsStrip) { v ->
                         onUpdateSettings { it.copy(showStatsStrip = v) }
                     }
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Search & sort bar", "Search input, sort dropdown, and select toggle", s.showSearchBar) { v ->
+                    MatteToggleRow("Category watermark on art", "Bottom-right subtle tag label inside thumbnail", s.showCategoryWatermarkOnArt) { v ->
+                        onUpdateSettings { it.copy(showCategoryWatermarkOnArt = v) }
+                    }
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Repo slug in footer", "Display owner/repo or package path left of actions", s.showRepoSlugInFooter) { v ->
+                        onUpdateSettings { it.copy(showRepoSlugInFooter = v) }
+                    }
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Search & view bar", "Filter input, sort menu, and GRID/INDEX toggle", s.showSearchBar) { v ->
                         onUpdateSettings { it.copy(showSearchBar = v) }
                     }
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
@@ -364,7 +400,7 @@ fun SettingsScreen(
                             },
                             enabled = newRuleSubstr.isNotBlank(),
                             modifier = Modifier.height(50.dp),
-                            shape = RoundedCornerShape(5.dp),
+                            shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
                             contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
@@ -378,9 +414,9 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(170.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(0.dp))
                             .background(c.elevated)
-                            .border(1.dp, c.hairline, RoundedCornerShape(6.dp))
+                            .border(1.dp, c.hairline, RoundedCornerShape(0.dp))
                             .nestedScroll(rulesIsolator)
                     ) {
                         items(state.autoTagRules, key = { it.id }) { rule ->
@@ -449,7 +485,7 @@ fun SettingsScreen(
                             },
                             enabled = newBannedText.isNotEmpty(),
                             modifier = Modifier.height(50.dp),
-                            shape = RoundedCornerShape(5.dp),
+                            shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
                             contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
@@ -463,9 +499,9 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(170.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(0.dp))
                             .background(c.elevated)
-                            .border(1.dp, c.hairline, RoundedCornerShape(6.dp))
+                            .border(1.dp, c.hairline, RoundedCornerShape(0.dp))
                             .nestedScroll(bannedIsolator)
                     ) {
                         items(state.bannedStrings, key = { it.id }) { item ->
@@ -503,7 +539,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(42.dp),
-                        shape = RoundedCornerShape(5.dp),
+                        shape = RoundedCornerShape(0.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
                     ) {
                         Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -547,7 +583,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(42.dp),
-                            shape = RoundedCornerShape(5.dp),
+                            shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
                         ) {
                             Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -559,7 +595,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(42.dp),
-                            shape = RoundedCornerShape(5.dp),
+                            shape = RoundedCornerShape(0.dp),
                             border = BorderStroke(1.dp, c.borderStrong)
                         ) {
                             Icon(Icons.Outlined.FileDownload, contentDescription = null, tint = c.inkPrimary, modifier = Modifier.size(16.dp))
@@ -584,7 +620,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = { pendingDanger = PendingDangerAction.RESET_SETTINGS },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(5.dp),
+                        shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.borderStrong)
                     ) {
                         Text("Reset Settings to Defaults", style = VaultType.Label, color = c.inkPrimary, maxLines = 1, softWrap = false)
@@ -592,7 +628,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = { pendingDanger = PendingDangerAction.RESTORE_SAMPLES },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(5.dp),
+                        shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.warning.copy(alpha = 0.6f))
                     ) {
                         Text("Restore Default Sample Library", style = VaultType.Label, color = c.warning, maxLines = 1, softWrap = false)
@@ -600,7 +636,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = { pendingDanger = PendingDangerAction.WIPE_ALL },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(5.dp),
+                        shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.danger.copy(alpha = 0.7f))
                     ) {
                         Text("Wipe All Data", style = VaultType.Label.copy(fontWeight = FontWeight.SemiBold), color = c.danger, maxLines = 1, softWrap = false)
