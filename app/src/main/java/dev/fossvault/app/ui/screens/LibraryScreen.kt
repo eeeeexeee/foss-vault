@@ -188,17 +188,18 @@ fun LibraryScreen(
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
 
             // Row 2: Scrollable SOURCE chips (ALL, GITHUB, F-DROID, GITLAB, CODEBERG...)  |  Settings button directly below + ADD!
+            // NOTE: Fixed height (never IntrinsicSize.Min) because LazyRow is a SubcomposeLayout.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
+                    .height(48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (state.settings.showSourceBar) {
                     LazyRow(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(vertical = 9.dp),
+                            .fillMaxHeight(),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -249,8 +250,9 @@ fun LibraryScreen(
                 )
                 Box(
                     modifier = Modifier
+                        .fillMaxHeight()
                         .clickable { onOpenSettings() }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(

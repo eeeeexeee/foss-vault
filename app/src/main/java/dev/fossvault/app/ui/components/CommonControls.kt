@@ -38,7 +38,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +60,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.fossvault.app.data.model.AppSource
 import dev.fossvault.app.data.model.AppStatus
@@ -125,19 +128,24 @@ fun AppArtworkFrame(
             .border(1.dp, c.hairline, shape)
     ) {
         if (renderRealImage) {
+            var showFallback by remember(iconUrl) { mutableStateOf(true) }
             val padding = if (artworkScale == ArtworkScale.FIT) 20.dp else 0.dp
-            SubcomposeAsyncImage(
+            if (showFallback) {
+                MonogramFallback(name = name)
+            }
+            AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(iconUrl)
                     .crossfade(true)
                     .build(),
                 contentDescription = "$name icon",
                 contentScale = contentScale,
+                onSuccess = { showFallback = false },
+                onError = { showFallback = true },
+                onLoading = { showFallback = true },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
-                loading = { MonogramFallback(name = name) },
-                error = { MonogramFallback(name = name) }
+                    .padding(padding)
             )
         } else {
             MonogramFallback(name = name)
@@ -290,22 +298,20 @@ fun TagIconBadge(
         }
         TagIconType.URL -> {
             if (tag.iconValue.isNotBlank()) {
-                SubcomposeAsyncImage(
-                    model = tag.iconValue,
-                    contentDescription = tag.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(size)
-                        .clip(CircleShape),
-                    error = {
-                        Box(
-                            modifier = Modifier
-                                .size(size)
-                                .clip(CircleShape)
-                                .background(Color(tag.colorHex))
-                        )
+                var loaded by remember(tag.iconValue) { mutableStateOf(false) }
+                Box(modifier = Modifier.size(size).clip(CircleShape)) {
+                    if (!loaded) {
+                        Box(modifier = Modifier.fillMaxSize().background(Color(tag.colorHex)))
                     }
-                )
+                    AsyncImage(
+                        model = tag.iconValue,
+                        contentDescription = tag.name,
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { loaded = true },
+                        onError = { loaded = false },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier
@@ -318,22 +324,20 @@ fun TagIconBadge(
         TagIconType.LOCAL_FILE -> {
             val file = remember(tag.iconValue) { File(tag.iconValue) }
             if (tag.iconValue.isNotBlank() && file.exists()) {
-                SubcomposeAsyncImage(
-                    model = file,
-                    contentDescription = tag.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(size)
-                        .clip(CircleShape),
-                    error = {
-                        Box(
-                            modifier = Modifier
-                                .size(size)
-                                .clip(CircleShape)
-                                .background(Color(tag.colorHex))
-                        )
+                var loaded by remember(tag.iconValue) { mutableStateOf(false) }
+                Box(modifier = Modifier.size(size).clip(CircleShape)) {
+                    if (!loaded) {
+                        Box(modifier = Modifier.fillMaxSize().background(Color(tag.colorHex)))
                     }
-                )
+                    AsyncImage(
+                        model = file,
+                        contentDescription = tag.name,
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { loaded = true },
+                        onError = { loaded = false },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier
