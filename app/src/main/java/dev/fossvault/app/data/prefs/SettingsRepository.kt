@@ -20,7 +20,7 @@ import dev.fossvault.app.data.model.VaultSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.vaultDataStore: DataStore<Preferences> by preferencesDataStore(name = "foss_vault_prefs_v2")
+private val Context.vaultDataStore: DataStore<Preferences> by preferencesDataStore(name = "foss_vault_prefs_v3")
 
 class SettingsRepository(private val context: Context) {
 
@@ -47,6 +47,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_CATEGORY_WATERMARK = booleanPreferencesKey("show_category_watermark")
         val SHOW_STATUS_BADGE = booleanPreferencesKey("show_status_badge")
         val SHOW_TAG_ICONS = booleanPreferencesKey("show_tag_icons")
+        val SHOW_SETTINGS_ICONS = booleanPreferencesKey("show_settings_icons")
         val SHOW_REPO_SLUG = booleanPreferencesKey("show_repo_slug")
         val COMPACT_OPEN_BTN = booleanPreferencesKey("compact_open_btn")
 
@@ -84,6 +85,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.SHOW_CATEGORY_WATERMARK] = next.showCategoryWatermarkOnArt
             p[Keys.SHOW_STATUS_BADGE] = next.showStatusBadgeOnArt
             p[Keys.SHOW_TAG_ICONS] = next.showTagIcons
+            p[Keys.SHOW_SETTINGS_ICONS] = next.showSettingsIcons
             p[Keys.SHOW_REPO_SLUG] = next.showRepoSlugInFooter
             p[Keys.COMPACT_OPEN_BTN] = next.compactOpenButton
             p[Keys.HAPTIC_FEEDBACK] = next.hapticFeedback
@@ -115,8 +117,8 @@ class SettingsRepository(private val context: Context) {
         showStatsStrip = this[Keys.SHOW_STATS_STRIP] ?: true,
         showSearchBar = this[Keys.SHOW_SEARCH_BAR] ?: true,
         showTelemetryBar = this[Keys.SHOW_TELEMETRY_BAR] ?: true,
-        showSourceBar = this[Keys.SHOW_SOURCE_BAR] ?: false,
-        showCategoryBar = this[Keys.SHOW_CATEGORY_BAR] ?: true,
+        showSourceBar = this[Keys.SHOW_SOURCE_BAR] ?: true,
+        showCategoryBar = this[Keys.SHOW_CATEGORY_BAR] ?: false,
         showCardIndexNumbers = this[Keys.SHOW_CARD_INDEX] ?: true,
         showCardDescriptions = this[Keys.SHOW_CARD_DESC] ?: true,
         showCardTags = this[Keys.SHOW_CARD_TAGS] ?: false,
@@ -124,7 +126,8 @@ class SettingsRepository(private val context: Context) {
         showSourceBadgeOnArt = this[Keys.SHOW_SOURCE_BADGE] ?: true,
         showCategoryWatermarkOnArt = this[Keys.SHOW_CATEGORY_WATERMARK] ?: true,
         showStatusBadgeOnArt = this[Keys.SHOW_STATUS_BADGE] ?: false,
-        showTagIcons = this[Keys.SHOW_TAG_ICONS] ?: false,
+        showTagIcons = this[Keys.SHOW_TAG_ICONS] ?: true,
+        showSettingsIcons = this[Keys.SHOW_SETTINGS_ICONS] ?: true,
         showRepoSlugInFooter = this[Keys.SHOW_REPO_SLUG] ?: true,
         compactOpenButton = this[Keys.COMPACT_OPEN_BTN] ?: false,
         hapticFeedback = this[Keys.HAPTIC_FEEDBACK] ?: true,

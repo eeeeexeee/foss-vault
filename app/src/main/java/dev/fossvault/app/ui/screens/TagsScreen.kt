@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -87,6 +88,7 @@ private val MattePaletteSwatches = listOf(
 @Composable
 fun TagsScreen(
     state: VaultUiState,
+    onBack: (() -> Unit)? = null,
     onSaveTag: (TagEntity) -> Unit,
     onDeleteTag: (TagEntity) -> Unit,
     onToggleShowTagIcons: (Boolean) -> Unit,
@@ -110,19 +112,39 @@ fun TagsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = "TAGS & CATEGORIES",
-                    style = VaultType.Display.copy(fontSize = 19.sp, letterSpacing = 0.4.sp),
-                    color = c.inkPrimary,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Text(
-                    text = "${state.tags.size.toString().padStart(2, '0')} DEFINED",
-                    style = VaultType.MonoMicro,
-                    color = c.inkTertiary
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (onBack != null) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .border(1.dp, c.hairline)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = c.inkPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "TAGS & CATEGORIES",
+                        style = VaultType.Display.copy(fontSize = 19.sp, letterSpacing = 0.4.sp),
+                        color = c.inkPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "${state.tags.size.toString().padStart(2, '0')} DEFINED",
+                        style = VaultType.MonoMicro,
+                        color = c.inkTertiary
+                    )
+                }
             }
             Button(
                 onClick = {
@@ -153,8 +175,8 @@ fun TagsScreen(
             item {
                 Box(modifier = Modifier.background(c.surface)) {
                     MatteToggleRow(
-                        title = "Show circular tag icons",
-                        subtitle = "Display custom image or color dots on filter chips & cards",
+                        title = "Show source & category icons",
+                        subtitle = "Display icons on filter chips, sidebar, and custom category tags",
                         checked = state.settings.showTagIcons,
                         onCheckedChange = onToggleShowTagIcons
                     )

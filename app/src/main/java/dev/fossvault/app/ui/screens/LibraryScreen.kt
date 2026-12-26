@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +65,7 @@ import dev.fossvault.app.ui.components.AppGridCard
 import dev.fossvault.app.ui.components.AppIndexRow
 import dev.fossvault.app.ui.components.DestructiveConfirmDialog
 import dev.fossvault.app.ui.components.TagIconBadge
+import dev.fossvault.app.ui.components.sourceIcon
 import dev.fossvault.app.ui.state.VaultUiState
 import dev.fossvault.app.ui.theme.VaultTheme
 import dev.fossvault.app.ui.theme.VaultType
@@ -72,6 +76,7 @@ fun LibraryScreen(
     columns: Int,
     showDesktopSidebarHeader: Boolean,
     onAddApp: () -> Unit,
+    onOpenSettings: () -> Unit,
     onInspectApp: (AppEntry) -> Unit,
     onOpenUrl: (String) -> Unit,
     onEditApp: (AppEntry) -> Unit,
@@ -106,8 +111,8 @@ fun LibraryScreen(
     }
 
     val activeFilterText = buildString {
-        append(state.selectedCategory?.uppercase() ?: "ALL")
-        state.selectedSource?.let { append(" / ${it.shortCode}") }
+        append(state.selectedSource?.shortCode ?: "ALL")
+        state.selectedCategory?.let { append(" / ${it.uppercase()}") }
     }
 
     Column(
@@ -115,8 +120,9 @@ fun LibraryScreen(
             .fillMaxSize()
             .background(c.canvas)
     ) {
-        // Mobile / compact top header: `[■] FOSS VAULT  [08]` + crisp white `+ ADD`
+        // Mobile / compact top chrome (bottom tab bar completely removed!)
         if (!showDesktopSidebarHeader) {
+            // Row 1: `[■] FOSS VAULT  [08]`   +   `[ + ADD ]`
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -129,11 +135,7 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(c.signal)
-                    )
+                    Box(modifier = Modifier.size(7.dp).background(c.signal))
                     Text(
                         text = "FOSS VAULT",
                         style = VaultType.Display.copy(fontSize = 18.sp, letterSpacing = 0.2.sp),
@@ -185,46 +187,136 @@ fun LibraryScreen(
             }
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
 
-            // Mobile horizontal category chip bar matching the screenshot
-            if (state.settings.showCategoryBar) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    item {
-                        SharpCategoryChip(
-                            label = "ALL",
-                            count = state.apps.size,
-                            selected = state.selectedCategory == null,
-                            iconTag = null,
-                            showIcon = false,
-                            onClick = { onCategoryFilter(null) }
-                        )
+            // Row 2: Scrollable SOURCE chips (ALL, GITHUB, F-DROID, GITLAB, CODEBERG...)  |  Settings button directly below + ADD!
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (state.settings.showSourceBar) {
+                    LazyRow(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 9.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            SharpFilterChip(
+                                label = "ALL",
+                                count = state.apps.size,
+                                selected = state.selectedSource == null,
+                                leadingVector = if (state.settings.showTagIcons) sourceIcon(null) else null,
+                                iconTag = null,
+                                showTagIcon = false,
+                                onClick = { onSourceFilter(null) }
+                            )
+                        }
+                        items(AppSource.entries) { src ->
+                            val count = state.sourceCounts[src] ?: 0
+                            SharpFilterChip(
+                                label = src.shortCode,
+                                count = count,
+                                selected = state.selectedSource == src,
+                                leadingVector = if (state.settings.showTagIcons) sourceIcon(src) else null,
+                                iconTag = null,
+                                showTagIcon = false,
+                                onClick = { onSourceFilter(if (state.selectedSource == src) null else src) }
+                            )
+                        }
                     }
-                    items(state.categories, key = { it.id }) { cat ->
-                        val catCount = state.apps.count { it.category.equals(cat.name, ignoreCase = true) }
-                        SharpCategoryChip(
-                            label = cat.name.uppercase(),
-                            count = catCount,
-                            selected = state.selectedCategory.equals(cat.name, ignoreCase = true),
-                            iconTag = cat,
-                            showIcon = state.settings.showTagIcons,
-                            onClick = {
-                                onCategoryFilter(
-                                    if (state.selectedCategory.equals(cat.name, ignoreCase = true)) null else cat.name
-                                )
-                            }
+                } else {
+                    Text(
+                        text = "FILTER: ${activeFilterText}",
+                        style = VaultType.MonoMicro,
+                        color = c.inkTertiary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Crisp 1dp vertical separator + Settings/Preferences button right below + ADD
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(c.hairline)
+                )
+                Box(
+                    modifier = Modifier
+                        .clickable { onOpenSettings() }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "Settings",
+                            tint = c.inkPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "PREFS",
+                            style = VaultType.MonoMicro.copy(fontWeight = FontWeight.Bold),
+                            color = c.inkPrimary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
-                HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
+            HorizontalDivider(color = c.hairline, thickness = 1.dp)
         }
 
-        // Top Search & GRID|INDEX View Bar (exact screenshot top bar!)
+        // Optional secondary custom Category/Tag strip (toggleable in Settings; OFF by default)
+        if (state.settings.showCategoryBar && state.categories.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = if (showDesktopSidebarHeader) 24.dp else 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item {
+                    SharpFilterChip(
+                        label = "ALL TAGS",
+                        count = state.apps.size,
+                        selected = state.selectedCategory == null,
+                        leadingVector = null,
+                        iconTag = null,
+                        showTagIcon = false,
+                        onClick = { onCategoryFilter(null) }
+                    )
+                }
+                items(state.categories, key = { it.id }) { cat ->
+                    val catCount = state.apps.count { it.category.equals(cat.name, ignoreCase = true) }
+                    SharpFilterChip(
+                        label = cat.name.uppercase(),
+                        count = catCount,
+                        selected = state.selectedCategory.equals(cat.name, ignoreCase = true),
+                        leadingVector = null,
+                        iconTag = cat,
+                        showTagIcon = state.settings.showTagIcons,
+                        onClick = {
+                            onCategoryFilter(
+                                if (state.selectedCategory.equals(cat.name, ignoreCase = true)) null else cat.name
+                            )
+                        }
+                    )
+                }
+            }
+            HorizontalDivider(color = c.hairline, thickness = 1.dp)
+        }
+
+        // Search & GRID|INDEX View Bar
         if (state.settings.showSearchBar) {
             Row(
                 modifier = Modifier
@@ -243,7 +335,7 @@ fun LibraryScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (state.searchQuery.isEmpty()) {
                         Text(
-                            text = "Filter archive by name, repo, category...",
+                            text = "Filter archive by name, repo, source...",
                             style = VaultType.Body.copy(fontSize = 13.sp),
                             color = c.inkTertiary,
                             maxLines = 1,
@@ -284,7 +376,6 @@ fun LibraryScreen(
                     }
                 }
 
-                // Sort menu trigger
                 Box {
                     IconButton(
                         onClick = { sortMenuExpanded = true },
@@ -351,7 +442,7 @@ fun LibraryScreen(
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
         }
 
-        // Telemetry Sub-bar (`ACTIVE FILTER: ALL | RESULTS: 08 | STORAGE: ROOM DB`)
+        // Telemetry Sub-bar
         if (state.settings.showTelemetryBar) {
             Row(
                 modifier = Modifier
@@ -384,42 +475,6 @@ fun LibraryScreen(
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
         }
 
-        // Optional Source filter strip (OFF by default to mirror screenshot simplicity; toggleable in Prefs!)
-        if (state.settings.showSourceBar) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                contentPadding = PaddingValues(horizontal = if (showDesktopSidebarHeader) 24.dp else 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                item {
-                    SharpCategoryChip(
-                        label = "ALL SRC",
-                        count = state.apps.size,
-                        selected = state.selectedSource == null,
-                        iconTag = null,
-                        showIcon = false,
-                        onClick = { onSourceFilter(null) }
-                    )
-                }
-                items(AppSource.entries) { src ->
-                    val count = state.sourceCounts[src] ?: 0
-                    if (count > 0 || src in listOf(AppSource.GITHUB, AppSource.FDROID, AppSource.GITLAB)) {
-                        SharpCategoryChip(
-                            label = src.shortCode,
-                            count = count,
-                            selected = state.selectedSource == src,
-                            iconTag = null,
-                            showIcon = false,
-                            onClick = { onSourceFilter(if (state.selectedSource == src) null else src) }
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(color = c.hairline, thickness = 1.dp)
-        }
-
         // Contextual multi-select bulk bar
         AnimatedVisibility(visible = state.isMultiSelectMode) {
             Column {
@@ -440,16 +495,14 @@ fun LibraryScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = if (state.selectedIds.size == state.filteredApps.size && state.filteredApps.isNotEmpty()) {
-                            "CLEAR"
-                        } else {
-                            "ALL"
-                        },
+                        text = if (state.selectedIds.size == state.filteredApps.size && state.filteredApps.isNotEmpty()) "CLEAR" else "ALL",
                         style = VaultType.MonoMicro,
                         color = c.inkPrimary,
-                        modifier = Modifier.clickable {
-                            if (state.selectedIds.size == state.filteredApps.size) onClearSelection() else onSelectAll()
-                        }.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .clickable {
+                                if (state.selectedIds.size == state.filteredApps.size) onClearSelection() else onSelectAll()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         maxLines = 1,
                         softWrap = false
                     )
@@ -535,9 +588,8 @@ fun LibraryScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 36.dp)
+            contentPadding = PaddingValues(bottom = 28.dp)
         ) {
-            // Backup reminder banner (subtle hairline bar)
             if (state.isBackupDue) {
                 item(key = "backup_banner") {
                     Row(
@@ -598,7 +650,7 @@ fun LibraryScreen(
                             text = if (state.apps.isEmpty()) {
                                 "Add a GitHub, F-Droid, or GitLab link to begin indexing."
                             } else {
-                                "No entries match your active query or category filter."
+                                "No entries match your active query or source filter."
                             },
                             style = VaultType.Body,
                             color = c.inkSecondary
@@ -674,7 +726,6 @@ fun LibraryScreen(
                     Spacer(Modifier.height(28.dp))
                 }
             } else {
-                // Swiss Editorial INDEX Ledger
                 itemsIndexed(items = state.filteredApps, key = { _, e -> "idx_${e.id}" }) { idx, entry ->
                     AppIndexRow(
                         indexNumber = idx + 1,
@@ -695,6 +746,10 @@ fun LibraryScreen(
                         onOpenUrl = { onOpenUrl(entry.url) }
                     )
                 }
+            }
+
+            item(key = "nav_bar_bottom_pad") {
+                Spacer(Modifier.navigationBarsPadding())
             }
         }
     }
@@ -762,12 +817,13 @@ private fun TelemetryPair(label: String, value: String) {
 }
 
 @Composable
-private fun SharpCategoryChip(
+private fun SharpFilterChip(
     label: String,
     count: Int,
     selected: Boolean,
+    leadingVector: ImageVector?,
     iconTag: dev.fossvault.app.data.model.TagEntity?,
-    showIcon: Boolean,
+    showTagIcon: Boolean,
     onClick: () -> Unit
 ) {
     val c = VaultTheme.colors
@@ -776,11 +832,18 @@ private fun SharpCategoryChip(
             .background(if (selected) c.accent else c.canvas)
             .border(1.dp, if (selected) c.accent else c.hairline)
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        if (showIcon && iconTag != null && iconTag.parsedIconType != TagIconType.NONE) {
+        if (leadingVector != null) {
+            Icon(
+                imageVector = leadingVector,
+                contentDescription = null,
+                tint = if (selected) c.onAccent else c.inkSecondary,
+                modifier = Modifier.size(13.dp)
+            )
+        } else if (showTagIcon && iconTag != null && iconTag.parsedIconType != TagIconType.NONE) {
             TagIconBadge(tag = iconTag, size = 8.dp)
         }
         Text(

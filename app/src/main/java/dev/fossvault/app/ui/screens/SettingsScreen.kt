@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,19 +20,45 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.FormatListNumbered
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
+import androidx.compose.material.icons.outlined.QueryStats
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Source
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -42,7 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,6 +87,7 @@ import dev.fossvault.app.data.model.VaultSettings
 import dev.fossvault.app.ui.components.DestructiveConfirmDialog
 import dev.fossvault.app.ui.components.MatteToggleRow
 import dev.fossvault.app.ui.components.SegmentedControl
+import dev.fossvault.app.ui.components.VaultSharpInput
 import dev.fossvault.app.ui.components.rememberNestedScrollIsolator
 import dev.fossvault.app.ui.state.VaultUiState
 import dev.fossvault.app.ui.theme.VaultTheme
@@ -77,6 +105,7 @@ private enum class PendingDangerAction {
 @Composable
 fun SettingsScreen(
     state: VaultUiState,
+    onBack: (() -> Unit)? = null,
     onUpdateSettings: ((VaultSettings) -> VaultSettings) -> Unit,
     onSaveAutoTagRule: (AutoTagRule) -> Unit,
     onDeleteAutoTagRule: (AutoTagRule) -> Unit,
@@ -93,6 +122,7 @@ fun SettingsScreen(
 ) {
     val c = VaultTheme.colors
     val s = state.settings
+    val showIcons = s.showSettingsIcons
     val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
 
     var newRuleSubstr by remember { mutableStateOf("") }
@@ -100,48 +130,60 @@ fun SettingsScreen(
     var newBannedText by remember { mutableStateOf("") }
     var pendingDanger by remember { mutableStateOf<PendingDangerAction?>(null) }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = c.accent,
-        unfocusedBorderColor = c.hairline,
-        focusedContainerColor = c.elevated,
-        unfocusedContainerColor = c.elevated,
-        focusedTextColor = c.inkPrimary,
-        unfocusedTextColor = c.inkPrimary,
-        cursorColor = c.accent
-    )
+    fun optIcon(icon: ImageVector): ImageVector? = if (showIcons) icon else null
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(c.canvas)
     ) {
-        Column(
+        // Header with optional Back button for mobile (since bottom tab bar is removed)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "SETTINGS",
-                style = VaultType.Display.copy(fontSize = 19.sp, letterSpacing = 0.6.sp),
-                color = c.inkPrimary,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = "OFFLINE-FIRST · ZERO TELEMETRY · LOCAL ROOM DB",
-                style = VaultType.MonoMicro,
-                color = c.inkTertiary
-            )
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .border(1.dp, c.hairline)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                        tint = c.inkPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Column {
+                Text(
+                    text = "PREFERENCES",
+                    style = VaultType.Display.copy(fontSize = 19.sp, letterSpacing = 0.6.sp),
+                    color = c.inkPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = "OFFLINE-FIRST · ZERO TELEMETRY · LOCAL ROOM DB",
+                    style = VaultType.MonoMicro,
+                    color = c.inkTertiary
+                )
+            }
         }
         HorizontalDivider(color = c.hairline, thickness = 1.dp)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 40.dp)
+            contentPadding = PaddingValues(bottom = 32.dp)
         ) {
             // 1. APPEARANCE
             item {
-                SectionHeader("01 / APPEARANCE")
+                SectionHeader("01 / APPEARANCE", optIcon(Icons.Outlined.Palette))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -149,7 +191,7 @@ fun SettingsScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    LabeledControl("THEME") {
+                    LabeledControl("THEME", optIcon(Icons.Outlined.Visibility)) {
                         SegmentedControl(
                             options = ThemeMode.entries,
                             selected = s.themeMode,
@@ -157,7 +199,7 @@ fun SettingsScreen(
                             onSelect = { mode -> onUpdateSettings { it.copy(themeMode = mode) } }
                         )
                     }
-                    LabeledControl("ACCENT PALETTE") {
+                    LabeledControl("ACCENT MARKER", optIcon(Icons.Outlined.Palette)) {
                         SegmentedControl(
                             options = AccentPreset.entries,
                             selected = s.accentPreset,
@@ -165,7 +207,7 @@ fun SettingsScreen(
                             onSelect = { preset -> onUpdateSettings { it.copy(accentPreset = preset) } }
                         )
                     }
-                    LabeledControl("DEFAULT LAYOUT") {
+                    LabeledControl("DEFAULT VIEW", optIcon(Icons.Outlined.Dashboard)) {
                         SegmentedControl(
                             options = LayoutMode.entries,
                             selected = s.layoutMode,
@@ -179,7 +221,7 @@ fun SettingsScreen(
 
             // 2. ARTWORK & GRID CONTROLS
             item {
-                SectionHeader("02 / ARTWORK & GRID")
+                SectionHeader("02 / ARTWORK & GRID", optIcon(Icons.Outlined.GridView))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -187,7 +229,7 @@ fun SettingsScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    LabeledControl("THUMBNAIL STYLE") {
+                    LabeledControl("THUMBNAIL STYLE", optIcon(Icons.Outlined.PhotoSizeSelectLarge)) {
                         SegmentedControl(
                             options = ArtworkStyle.entries,
                             selected = s.artworkStyle,
@@ -195,7 +237,7 @@ fun SettingsScreen(
                             onSelect = { style -> onUpdateSettings { it.copy(artworkStyle = style) } }
                         )
                     }
-                    LabeledControl("CARD ASPECT RATIO") {
+                    LabeledControl("CARD ASPECT RATIO", optIcon(Icons.Outlined.AspectRatio)) {
                         SegmentedControl(
                             options = CardAspectRatio.entries,
                             selected = s.cardAspectRatio,
@@ -203,7 +245,7 @@ fun SettingsScreen(
                             onSelect = { ratio -> onUpdateSettings { it.copy(cardAspectRatio = ratio) } }
                         )
                     }
-                    LabeledControl("ARTWORK SCALING") {
+                    LabeledControl("ARTWORK SCALING", optIcon(Icons.Outlined.PhotoSizeSelectLarge)) {
                         SegmentedControl(
                             options = ArtworkScale.entries,
                             selected = s.artworkScale,
@@ -211,7 +253,7 @@ fun SettingsScreen(
                             onSelect = { scale -> onUpdateSettings { it.copy(artworkScale = scale) } }
                         )
                     }
-                    LabeledControl("CARD DENSITY") {
+                    LabeledControl("CARD DENSITY", optIcon(Icons.AutoMirrored.Outlined.ViewQuilt)) {
                         SegmentedControl(
                             options = CardDensity.entries,
                             selected = s.cardDensity,
@@ -219,7 +261,7 @@ fun SettingsScreen(
                             onSelect = { density -> onUpdateSettings { it.copy(cardDensity = density) } }
                         )
                     }
-                    LabeledControl("GLOBAL CORNER RADIUS — ${s.globalCornerRadiusDp}DP") {
+                    LabeledControl("GLOBAL CORNER RADIUS — ${s.globalCornerRadiusDp}DP", null) {
                         Slider(
                             value = s.globalCornerRadiusDp.toFloat(),
                             onValueChange = { v -> onUpdateSettings { it.copy(globalCornerRadiusDp = v.toInt()) } },
@@ -233,10 +275,14 @@ fun SettingsScreen(
                     }
                     OutlinedButton(
                         onClick = onOpenTagManager,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
                         shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.borderStrong)
                     ) {
+                        if (showIcons) {
+                            Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null, tint = c.inkPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Text(
                             text = "MANAGE TAGS, ICONS & RADIUS OVERRIDES",
                             style = VaultType.MonoMeta,
@@ -251,90 +297,94 @@ fun SettingsScreen(
 
             // 3. VISIBLE BARS & QUALITY-OF-LIFE TOGGLES
             item {
-                SectionHeader("03 / BARS & CARD ELEMENTS")
+                SectionHeader("03 / BARS & CARD ELEMENTS", optIcon(Icons.AutoMirrored.Outlined.ViewQuilt))
                 Column(modifier = Modifier.background(c.surface)) {
-                    MatteToggleRow("Telemetry sub-bar", "ACTIVE FILTER | RESULTS | STORAGE strip", s.showTelemetryBar) { v ->
-                        onUpdateSettings { it.copy(showTelemetryBar = v) }
-                    }
+                    MatteToggleRow("Show icons in Settings", "Display vector icons beside sections & options", s.showSettingsIcons, { v ->
+                        onUpdateSettings { it.copy(showSettingsIcons = v) }
+                    }, optIcon(Icons.Outlined.Category))
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Sidebar KPI counters", "ENTRIES & SHOWING counters", s.showStatsStrip) { v ->
-                        onUpdateSettings { it.copy(showStatsStrip = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Category watermark on art", "Bottom-right subtle tag label inside thumbnail", s.showCategoryWatermarkOnArt) { v ->
-                        onUpdateSettings { it.copy(showCategoryWatermarkOnArt = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Repo slug in footer", "Display owner/repo or package path left of actions", s.showRepoSlugInFooter) { v ->
-                        onUpdateSettings { it.copy(showRepoSlugInFooter = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Search & view bar", "Filter input, sort menu, and GRID/INDEX toggle", s.showSearchBar) { v ->
-                        onUpdateSettings { it.copy(showSearchBar = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Source filter strip", "Scrollable GitHub, F-Droid, GitLab, Codeberg pills", s.showSourceBar) { v ->
-                        onUpdateSettings { it.copy(showSourceBar = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Category filter strip", "Scrollable categories with optional icons", s.showCategoryBar) { v ->
-                        onUpdateSettings { it.copy(showCategoryBar = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Card index numbers", "Swiss tabular index labels (01, 02, 03...)", s.showCardIndexNumbers) { v ->
-                        onUpdateSettings { it.copy(showCardIndexNumbers = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Card descriptions", "Show fetched summary below title", s.showCardDescriptions) { v ->
-                        onUpdateSettings { it.copy(showCardDescriptions = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Tag pills on cards", "Compact #tag strip inside grid cards", s.showCardTags) { v ->
-                        onUpdateSettings { it.copy(showCardTags = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("License, version & stars", "Show SPDX license, tag, and star count", s.showLicenseAndStars) { v ->
-                        onUpdateSettings { it.copy(showLicenseAndStars = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Source badge on artwork", "Pinned cleanly top-left inside art frame", s.showSourceBadgeOnArt) { v ->
-                        onUpdateSettings { it.copy(showSourceBadgeOnArt = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Status badge on artwork", "Show Favorite / Installed / Archived top-left", s.showStatusBadgeOnArt) { v ->
-                        onUpdateSettings { it.copy(showStatusBadgeOnArt = v) }
-                    }
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Tag circular icons", "Toggle custom image/color dots on categories", s.showTagIcons) { v ->
+                    MatteToggleRow("Show source & category icons", "Display icons on filter chips, sidebar & tags", s.showTagIcons, { v ->
                         onUpdateSettings { it.copy(showTagIcons = v) }
-                    }
+                    }, optIcon(Icons.Outlined.Source))
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Compact icon-only Open button", "Show arrow icon instead of OPEN label", s.compactOpenButton) { v ->
+                    MatteToggleRow("Source filter strip", "Scrollable ALL, GitHub, F-Droid, GitLab chips", s.showSourceBar, { v ->
+                        onUpdateSettings { it.copy(showSourceBar = v) }
+                    }, optIcon(Icons.Outlined.Source))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Custom category bar", "Optional secondary tag strip below Sources", s.showCategoryBar, { v ->
+                        onUpdateSettings { it.copy(showCategoryBar = v) }
+                    }, optIcon(Icons.Outlined.Tag))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Telemetry sub-bar", "ACTIVE FILTER | RESULTS | STORAGE strip", s.showTelemetryBar, { v ->
+                        onUpdateSettings { it.copy(showTelemetryBar = v) }
+                    }, optIcon(Icons.Outlined.QueryStats))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Sidebar KPI counters", "ENTRIES & SHOWING counters (tablet/desktop)", s.showStatsStrip, { v ->
+                        onUpdateSettings { it.copy(showStatsStrip = v) }
+                    }, optIcon(Icons.Outlined.FormatListNumbered))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Search & view bar", "Filter input, sort menu & GRID/INDEX toggle", s.showSearchBar, { v ->
+                        onUpdateSettings { it.copy(showSearchBar = v) }
+                    }, optIcon(Icons.Outlined.Search))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Card index numbers", "Swiss tabular index labels (01, 02, 03...)", s.showCardIndexNumbers, { v ->
+                        onUpdateSettings { it.copy(showCardIndexNumbers = v) }
+                    }, optIcon(Icons.Outlined.FormatListNumbered))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Card descriptions", "Show fetched summary below title", s.showCardDescriptions, { v ->
+                        onUpdateSettings { it.copy(showCardDescriptions = v) }
+                    }, optIcon(Icons.Outlined.Description))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Tag pills on cards", "Compact #tag line inside grid cards", s.showCardTags, { v ->
+                        onUpdateSettings { it.copy(showCardTags = v) }
+                    }, optIcon(Icons.Outlined.Tag))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Stars & license", "Show star count or SPDX license beside title", s.showLicenseAndStars, { v ->
+                        onUpdateSettings { it.copy(showLicenseAndStars = v) }
+                    }, optIcon(Icons.Outlined.StarOutline))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Source badge on art", "Bordered top-left GITHUB / F-DROID tag", s.showSourceBadgeOnArt, { v ->
+                        onUpdateSettings { it.copy(showSourceBadgeOnArt = v) }
+                    }, optIcon(Icons.Outlined.Badge))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Category watermark on art", "Bottom-right subtle tag label inside thumbnail", s.showCategoryWatermarkOnArt, { v ->
+                        onUpdateSettings { it.copy(showCategoryWatermarkOnArt = v) }
+                    }, optIcon(Icons.AutoMirrored.Outlined.Label))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Status badge on art", "Show Favorite / Installed / Archived top-left", s.showStatusBadgeOnArt, { v ->
+                        onUpdateSettings { it.copy(showStatusBadgeOnArt = v) }
+                    }, optIcon(Icons.Outlined.Badge))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Repo slug in footer", "Display owner/repo or package path left of actions", s.showRepoSlugInFooter, { v ->
+                        onUpdateSettings { it.copy(showRepoSlugInFooter = v) }
+                    }, optIcon(Icons.Outlined.Link))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Compact icon-only Open", "Show arrow icon instead of OPEN label", s.compactOpenButton, { v ->
                         onUpdateSettings { it.copy(compactOpenButton = v) }
-                    }
+                    }, optIcon(Icons.AutoMirrored.Outlined.OpenInNew))
                 }
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
 
             // 4. INTERACTION & SAFETY
             item {
-                SectionHeader("04 / INTERACTION & SAFETY")
+                SectionHeader("04 / INTERACTION & SAFETY", optIcon(Icons.Outlined.Shield))
                 Column(modifier = Modifier.background(c.surface)) {
-                    MatteToggleRow("Haptic feedback", "Subtle buzz on long-press multi-select", s.hapticFeedback) { v ->
+                    MatteToggleRow("Haptic feedback", "Subtle buzz on long-press multi-select", s.hapticFeedback, { v ->
                         onUpdateSettings { it.copy(hapticFeedback = v) }
-                    }
+                    }, optIcon(Icons.Outlined.Vibration))
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Confirm before deleting app", "Turn off for instant delete + Undo snackbar", s.confirmBeforeDelete) { v ->
+                    MatteToggleRow("Confirm before deleting app", "Turn off for instant delete + Undo snackbar", s.confirmBeforeDelete, { v ->
                         onUpdateSettings { it.copy(confirmBeforeDelete = v) }
-                    }
+                    }, optIcon(Icons.Outlined.Security))
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Auto-fetch shared links", "Automatically fetch metadata on Android Share", s.autoFetchOnShare) { v ->
+                    MatteToggleRow("Auto-fetch shared links", "Automatically fetch metadata on Android Share", s.autoFetchOnShare, { v ->
                         onUpdateSettings { it.copy(autoFetchOnShare = v) }
-                    }
+                    }, optIcon(Icons.Outlined.CloudDownload))
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Backup reminder banner", "Alert in Library when JSON backup is overdue", s.backupReminderEnabled) { v ->
+                    MatteToggleRow("Backup reminder banner", "Alert in Library when JSON backup is overdue", s.backupReminderEnabled, { v ->
                         onUpdateSettings { it.copy(backupReminderEnabled = v) }
-                    }
+                    }, optIcon(Icons.Outlined.NotificationsActive))
                     if (s.backupReminderEnabled) {
                         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                             SegmentedControl(
@@ -349,9 +399,9 @@ fun SettingsScreen(
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
 
-            // 5. AUTOMATION: URL AUTO-TAG RULES & BANNED TITLE STRINGS (NestedScroll isolated!)
+            // 5. AUTOMATION & CLEANER — Symmetrical 46dp inputs + 46x46dp square + button!
             item {
-                SectionHeader("05 / AUTOMATION & CLEANER")
+                SectionHeader("05 / AUTOMATION & CLEANER", optIcon(Icons.Outlined.AutoFixHigh))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -369,22 +419,18 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        VaultSharpInput(
                             value = newRuleSubstr,
                             onValueChange = { newRuleSubstr = it },
-                            label = { Text("URL contains", style = VaultType.Label) },
-                            singleLine = true,
-                            textStyle = VaultType.MonoMeta,
-                            colors = fieldColors,
-                            modifier = Modifier.weight(1.2f)
+                            placeholder = "URL contains",
+                            heightDp = 46,
+                            modifier = Modifier.weight(1.25f)
                         )
-                        OutlinedTextField(
+                        VaultSharpInput(
                             value = newRuleTag,
                             onValueChange = { newRuleTag = it },
-                            label = { Text("Add tag", style = VaultType.Label) },
-                            singleLine = true,
-                            textStyle = VaultType.MonoMeta,
-                            colors = fieldColors,
+                            placeholder = "Add tag",
+                            heightDp = 46,
                             modifier = Modifier.weight(0.9f)
                         )
                         Button(
@@ -399,31 +445,34 @@ fun SettingsScreen(
                                 newRuleTag = ""
                             },
                             enabled = newRuleSubstr.isNotBlank(),
-                            modifier = Modifier.height(50.dp),
+                            modifier = Modifier.size(46.dp),
                             shape = RoundedCornerShape(0.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.accent,
+                                contentColor = c.onAccent,
+                                disabledContainerColor = c.elevated,
+                                disabledContentColor = c.inkTertiary
+                            ),
+                            contentPadding = PaddingValues(0.dp)
                         ) {
-                            Icon(Icons.Outlined.Add, contentDescription = "Add rule", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Add, contentDescription = "Add rule", modifier = Modifier.size(20.dp))
                         }
                     }
 
-                    // Nested-scroll-isolated list of rules
                     val rulesIsolator = rememberNestedScrollIsolator()
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(170.dp)
-                            .clip(RoundedCornerShape(0.dp))
+                            .height(196.dp)
                             .background(c.elevated)
-                            .border(1.dp, c.hairline, RoundedCornerShape(0.dp))
+                            .border(1.dp, c.hairline)
                             .nestedScroll(rulesIsolator)
                     ) {
                         items(state.autoTagRules, key = { it.id }) { rule ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -469,13 +518,11 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        VaultSharpInput(
                             value = newBannedText,
                             onValueChange = { newBannedText = it },
-                            label = { Text("Exact text to strip", style = VaultType.Label) },
-                            singleLine = true,
-                            textStyle = VaultType.MonoMeta,
-                            colors = fieldColors,
+                            placeholder = "Exact text to strip",
+                            heightDp = 46,
                             modifier = Modifier.weight(1f)
                         )
                         Button(
@@ -484,31 +531,34 @@ fun SettingsScreen(
                                 newBannedText = ""
                             },
                             enabled = newBannedText.isNotEmpty(),
-                            modifier = Modifier.height(50.dp),
+                            modifier = Modifier.size(46.dp),
                             shape = RoundedCornerShape(0.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.accent,
+                                contentColor = c.onAccent,
+                                disabledContainerColor = c.elevated,
+                                disabledContentColor = c.inkTertiary
+                            ),
+                            contentPadding = PaddingValues(0.dp)
                         ) {
-                            Icon(Icons.Outlined.Add, contentDescription = "Add string", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Add, contentDescription = "Add string", modifier = Modifier.size(20.dp))
                         }
                     }
 
-                    // Nested-scroll-isolated list of banned strings
                     val bannedIsolator = rememberNestedScrollIsolator()
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(170.dp)
-                            .clip(RoundedCornerShape(0.dp))
+                            .height(196.dp)
                             .background(c.elevated)
-                            .border(1.dp, c.hairline, RoundedCornerShape(0.dp))
+                            .border(1.dp, c.hairline)
                             .nestedScroll(bannedIsolator)
                     ) {
                         items(state.bannedStrings, key = { it.id }) { item ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -536,17 +586,17 @@ fun SettingsScreen(
 
                     Button(
                         onClick = onCleanExistingLibrary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
                         shape = RoundedCornerShape(0.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
                     ) {
-                        Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
+                        if (showIcons) {
+                            Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Text(
-                            text = "Clean Existing Library",
-                            style = VaultType.Label.copy(fontWeight = FontWeight.SemiBold),
+                            text = "CLEAN EXISTING LIBRARY",
+                            style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -557,7 +607,7 @@ fun SettingsScreen(
 
             // 6. BACKUP & RESTORE
             item {
-                SectionHeader("06 / BACKUP & RESTORE")
+                SectionHeader("06 / BACKUP & RESTORE", optIcon(Icons.Outlined.SaveAlt))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -580,36 +630,36 @@ fun SettingsScreen(
                     ) {
                         Button(
                             onClick = onExportJson,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp),
+                            modifier = Modifier.weight(1f).height(44.dp),
                             shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
                         ) {
-                            Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Export JSON", style = VaultType.Label, maxLines = 1, softWrap = false)
+                            if (showIcons) {
+                                Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text("EXPORT JSON", style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = onImportJson,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp),
+                            modifier = Modifier.weight(1f).height(44.dp),
                             shape = RoundedCornerShape(0.dp),
                             border = BorderStroke(1.dp, c.borderStrong)
                         ) {
-                            Icon(Icons.Outlined.FileDownload, contentDescription = null, tint = c.inkPrimary, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import JSON", style = VaultType.Label, color = c.inkPrimary, maxLines = 1, softWrap = false)
+                            if (showIcons) {
+                                Icon(Icons.Outlined.FileDownload, contentDescription = null, tint = c.inkPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text("IMPORT JSON", style = VaultType.MonoMeta, color = c.inkPrimary, maxLines = 1, softWrap = false)
                         }
                     }
                 }
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
 
-            // 7. DANGER ZONE (Every destructive action requires Cancel + Confirm dialog!)
+            // 7. DANGER ZONE
             item {
-                SectionHeader("07 / DANGER ZONE")
+                SectionHeader("07 / DANGER ZONE", optIcon(Icons.Outlined.WarningAmber))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -619,29 +669,33 @@ fun SettingsScreen(
                 ) {
                     OutlinedButton(
                         onClick = { pendingDanger = PendingDangerAction.RESET_SETTINGS },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
                         shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.borderStrong)
                     ) {
-                        Text("Reset Settings to Defaults", style = VaultType.Label, color = c.inkPrimary, maxLines = 1, softWrap = false)
+                        Text("RESET SETTINGS TO DEFAULTS", style = VaultType.MonoMeta, color = c.inkPrimary, maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = { pendingDanger = PendingDangerAction.RESTORE_SAMPLES },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
                         shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.warning.copy(alpha = 0.6f))
                     ) {
-                        Text("Restore Default Sample Library", style = VaultType.Label, color = c.warning, maxLines = 1, softWrap = false)
+                        Text("RESTORE DEFAULT SAMPLE LIBRARY", style = VaultType.MonoMeta, color = c.warning, maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = { pendingDanger = PendingDangerAction.WIPE_ALL },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
                         shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.danger.copy(alpha = 0.7f))
                     ) {
-                        Text("Wipe All Data", style = VaultType.Label.copy(fontWeight = FontWeight.SemiBold), color = c.danger, maxLines = 1, softWrap = false)
+                        Text("WIPE ALL DATA", style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold), color = c.danger, maxLines = 1, softWrap = false)
                     }
                 }
+            }
+
+            item {
+                Spacer(Modifier.navigationBarsPadding())
             }
         }
     }
@@ -657,7 +711,7 @@ fun SettingsScreen(
             )
             PendingDangerAction.RESTORE_SAMPLES -> DestructiveConfirmDialog(
                 title = "Restore sample library?",
-                message = "This replaces your current library with the 5 starter FOSS apps (AntennaPod, NewPipe, KeePassDX, Syncthing, VLC).",
+                message = "This replaces your current library with the 8 starter FOSS apps.",
                 confirmLabel = "Restore",
                 onDismiss = { pendingDanger = null },
                 onConfirm = onRestoreSamples
@@ -674,23 +728,49 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
+private fun SectionHeader(text: String, icon: ImageVector?) {
     val c = VaultTheme.colors
-    Text(
-        text = text,
-        style = VaultType.MonoMicro.copy(letterSpacing = 1.4.sp),
-        color = c.inkTertiary,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
-    )
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = c.signal,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        Text(
+            text = text,
+            style = VaultType.MonoMicro.copy(letterSpacing = 1.4.sp),
+            color = c.inkTertiary
+        )
+    }
 }
 
 @Composable
-private fun LabeledControl(label: String, content: @Composable () -> Unit) {
+private fun LabeledControl(label: String, icon: ImageVector?, content: @Composable () -> Unit) {
     val c = VaultTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(text = label, style = VaultType.MonoMicro, color = c.inkTertiary)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = c.inkSecondary,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(text = label, style = VaultType.MonoMicro, color = c.inkTertiary)
+        }
         content()
     }
 }

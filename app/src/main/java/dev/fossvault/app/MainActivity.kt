@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,8 +34,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -43,7 +46,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -56,20 +58,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fossvault.app.data.model.AppEntry
-import dev.fossvault.app.data.model.LayoutMode
-import dev.fossvault.app.data.model.TagIconType
+import dev.fossvault.app.data.model.AppSource
 import dev.fossvault.app.ui.components.AppDetailInspector
 import dev.fossvault.app.ui.components.AppEditorDialog
 import dev.fossvault.app.ui.components.DestructiveConfirmDialog
-import dev.fossvault.app.ui.components.TagIconBadge
+import dev.fossvault.app.ui.components.sourceIcon
 import dev.fossvault.app.ui.screens.LibraryScreen
 import dev.fossvault.app.ui.screens.SettingsScreen
 import dev.fossvault.app.ui.screens.TagsScreen
@@ -140,10 +141,18 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
     var editorPrefillUrl by remember { mutableStateOf<String?>(null) }
     var autoFetchEditor by remember { mutableStateOf(false) }
     var showInspectorSheet by remember { mutableStateOf(false) }
-    var showBackupDialog by remember { mutableStateOf(false) }
     var pendingSingleDelete by remember { mutableStateOf<AppEntry?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Smooth system Back handling since mobile bottom tab bar is removed
+    BackHandler(enabled = currentDestination != MainDestination.LIBRARY) {
+        currentDestination = when (currentDestination) {
+            MainDestination.TAGS -> MainDestination.SETTINGS
+            MainDestination.SETTINGS -> MainDestination.LIBRARY
+            MainDestination.LIBRARY -> MainDestination.LIBRARY
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -248,24 +257,6 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                         shape = RoundedCornerShape(0.dp)
                     )
                 }
-            },
-            bottomBar = {
-                if (!useDesktopSidebar) {
-                    SwissMobileBottomBar(
-                        current = currentDestination,
-                        layoutMode = state.settings.layoutMode,
-                        onSelectGrid = {
-                            currentDestination = MainDestination.LIBRARY
-                            viewModel.updateSettings { it.copy(layoutMode = LayoutMode.GRID) }
-                        },
-                        onSelectIndex = {
-                            currentDestination = MainDestination.LIBRARY
-                            viewModel.updateSettings { it.copy(layoutMode = LayoutMode.INDEX) }
-                        },
-                        onOpenBackup = { showBackupDialog = true },
-                        onSelectPrefs = { currentDestination = MainDestination.SETTINGS }
-                    )
-                }
             }
         ) { innerPadding ->
             Row(
@@ -273,7 +264,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // Exact Swiss Brutalist 256dp Left Sidebar on Tablets / Foldables (>= 780dp)
+                // Desktop / Tablet Left Sidebar (>= 780dp) with SOURCES filter list
                 if (useDesktopSidebar) {
                     DesktopArchiveSidebar(
                         state = state,
@@ -284,9 +275,9 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                             autoFetchEditor = false
                             showEditor = true
                         },
-                        onSelectCategory = { cat ->
+                        onSelectSource = { src ->
                             currentDestination = MainDestination.LIBRARY
-                            viewModel.setCategoryFilter(cat)
+                            viewModel.setSourceFilter(src)
                         },
                         onExport = ::triggerExport,
                         onImport = ::triggerImport,
@@ -297,7 +288,6 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                     VerticalDivider(color = c.hairline, thickness = 1.dp)
                 }
 
-                // Active screen surface
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     when (currentDestination) {
                         MainDestination.LIBRARY -> {
@@ -311,6 +301,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                                     autoFetchEditor = false
                                     showEditor = true
                                 },
+                                onOpenSettings = { currentDestination = MainDestination.SETTINGS },
                                 onInspectApp = { entry ->
                                     viewModel.selectApp(entry.id)
                                     showInspectorSheet = true
@@ -345,6 +336,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                         MainDestination.TAGS -> {
                             TagsScreen(
                                 state = state,
+                                onBack = { currentDestination = MainDestination.SETTINGS },
                                 onSaveTag = viewModel::saveTag,
                                 onDeleteTag = viewModel::deleteTag,
                                 onToggleShowTagIcons = { v ->
@@ -357,6 +349,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                         MainDestination.SETTINGS -> {
                             SettingsScreen(
                                 state = state,
+                                onBack = if (!useDesktopSidebar) ({ currentDestination = MainDestination.LIBRARY }) else null,
                                 onUpdateSettings = viewModel::updateSettings,
                                 onSaveAutoTagRule = viewModel::saveAutoTagRule,
                                 onDeleteAutoTagRule = viewModel::deleteAutoTagRule,
@@ -376,7 +369,6 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
             }
         }
 
-        // Slide-up Inspector sheet (keeps the 3-column desktop grid wide & unobstructed just like the screenshot!)
         if (showInspectorSheet) {
             val selected = state.selectedApp
             if (selected != null) {
@@ -414,27 +406,6 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
             }
         }
 
-        // Mobile Backup & Tags quick modal
-        if (showBackupDialog) {
-            MobileBackupDialog(
-                lastBackupAt = state.settings.lastBackupAt,
-                appCount = state.apps.size,
-                onDismiss = { showBackupDialog = false },
-                onExport = {
-                    showBackupDialog = false
-                    triggerExport()
-                },
-                onImport = {
-                    showBackupDialog = false
-                    triggerImport()
-                },
-                onManageTags = {
-                    showBackupDialog = false
-                    currentDestination = MainDestination.TAGS
-                }
-            )
-        }
-
         if (showEditor) {
             AppEditorDialog(
                 initialEntry = editorTarget,
@@ -459,17 +430,12 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
     }
 }
 
-/**
- * Exact Desktop/Tablet Left Sidebar matching the reference screenshot:
- * `[■] ARCHIVE INDEX   V2.4`, stacked `FOSS VAULT`, 2-col KPI boxes (`ENTRIES` | `SHOWING`),
- * solid white `+ ADD ENTRY`, `CATEGORIES` list, and bottom `EXPORT JSON` / `IMPORT JSON` / `PREFERENCES`.
- */
 @Composable
 private fun DesktopArchiveSidebar(
     state: VaultUiState,
     currentDestination: MainDestination,
     onAddEntry: () -> Unit,
-    onSelectCategory: (String?) -> Unit,
+    onSelectSource: (AppSource?) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onOpenTags: () -> Unit,
@@ -477,10 +443,7 @@ private fun DesktopArchiveSidebar(
     modifier: Modifier = Modifier
 ) {
     val c = VaultTheme.colors
-    Column(
-        modifier = modifier
-            .background(c.canvas)
-    ) {
+    Column(modifier = modifier.background(c.canvas)) {
         // Brand block
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
             Row(
@@ -523,7 +486,7 @@ private fun DesktopArchiveSidebar(
             )
         }
 
-        // 2-column KPI grid (ENTRIES | SHOWING)
+        // 2-column KPI grid
         if (state.settings.showStatsStrip) {
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -558,7 +521,7 @@ private fun DesktopArchiveSidebar(
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
         }
 
-        // Full-width solid white + ADD ENTRY button
+        // Full-width + ADD ENTRY CTA
         Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             Box(
                 modifier = Modifier
@@ -579,9 +542,9 @@ private fun DesktopArchiveSidebar(
         }
         HorizontalDivider(color = c.hairline, thickness = 1.dp)
 
-        // Categories vertical index
+        // Primary filter list: SOURCES (ALL, GITHUB, F-DROID, GITLAB, CODEBERG, IZZY, OTHER)
         Text(
-            text = "CATEGORIES",
+            text = "SOURCES",
             style = VaultType.MonoMicro.copy(letterSpacing = 1.2.sp),
             color = c.inkTertiary,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)
@@ -593,32 +556,29 @@ private fun DesktopArchiveSidebar(
                 .padding(horizontal = 16.dp)
         ) {
             item {
-                val active = currentDestination == MainDestination.LIBRARY && state.selectedCategory == null
-                SidebarCategoryRow(
+                val active = currentDestination == MainDestination.LIBRARY && state.selectedSource == null
+                SidebarSourceRow(
                     label = "ALL ENTRIES",
                     count = state.apps.size,
                     active = active,
-                    iconTag = null,
-                    showIcon = false,
-                    onClick = { onSelectCategory(null) }
+                    icon = if (state.settings.showTagIcons) sourceIcon(null) else null,
+                    onClick = { onSelectSource(null) }
                 )
             }
-            items(state.categories, key = { it.id }) { cat ->
-                val count = state.apps.count { it.category.equals(cat.name, ignoreCase = true) }
-                val active = currentDestination == MainDestination.LIBRARY &&
-                    state.selectedCategory.equals(cat.name, ignoreCase = true)
-                SidebarCategoryRow(
-                    label = cat.name.uppercase(),
+            items(AppSource.entries) { src ->
+                val count = state.sourceCounts[src] ?: 0
+                val active = currentDestination == MainDestination.LIBRARY && state.selectedSource == src
+                SidebarSourceRow(
+                    label = src.displayName.uppercase(),
                     count = count,
                     active = active,
-                    iconTag = cat,
-                    showIcon = state.settings.showTagIcons,
-                    onClick = { onSelectCategory(cat.name) }
+                    icon = if (state.settings.showTagIcons) sourceIcon(src) else null,
+                    onClick = { onSelectSource(src) }
                 )
             }
         }
 
-        // Bottom utility dock (EXPORT JSON | IMPORT JSON + TAGS + PREFERENCES)
+        // Bottom utility dock
         HorizontalDivider(color = c.hairline, thickness = 1.dp)
         Column(
             modifier = Modifier
@@ -637,12 +597,14 @@ private fun DesktopArchiveSidebar(
                 left = "TAGS & ICONS",
                 right = state.tags.size.toString().padStart(2, '0'),
                 active = currentDestination == MainDestination.TAGS,
+                leadingIcon = null,
                 onClick = onOpenTags
             )
             SidebarFullRowButton(
                 left = "PREFERENCES",
                 right = "CTRL/,",
                 active = currentDestination == MainDestination.SETTINGS,
+                leadingIcon = if (state.settings.showSettingsIcons) Icons.Outlined.Tune else null,
                 onClick = onOpenPrefs
             )
         }
@@ -650,12 +612,11 @@ private fun DesktopArchiveSidebar(
 }
 
 @Composable
-private fun SidebarCategoryRow(
+private fun SidebarSourceRow(
     label: String,
     count: Int,
     active: Boolean,
-    iconTag: dev.fossvault.app.data.model.TagEntity?,
-    showIcon: Boolean,
+    icon: ImageVector?,
     onClick: () -> Unit
 ) {
     val c = VaultTheme.colors
@@ -673,8 +634,13 @@ private fun SidebarCategoryRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f)
         ) {
-            if (showIcon && iconTag != null && iconTag.parsedIconType != TagIconType.NONE) {
-                TagIconBadge(tag = iconTag, size = 8.dp)
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) c.onAccent else c.inkSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
             }
             Text(
                 text = label,
@@ -719,7 +685,13 @@ private fun SidebarUtilityButton(label: String, onClick: () -> Unit, modifier: M
 }
 
 @Composable
-private fun SidebarFullRowButton(left: String, right: String, active: Boolean, onClick: () -> Unit) {
+private fun SidebarFullRowButton(
+    left: String,
+    right: String,
+    active: Boolean,
+    leadingIcon: ImageVector?,
+    onClick: () -> Unit
+) {
     val c = VaultTheme.colors
     Row(
         modifier = Modifier
@@ -731,16 +703,29 @@ private fun SidebarFullRowButton(left: String, right: String, active: Boolean, o
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = left,
-            style = VaultType.MonoMicro.copy(
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                letterSpacing = 0.9.sp
-            ),
-            color = if (active) c.onAccent else c.inkPrimary,
-            maxLines = 1,
-            softWrap = false
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (active) c.onAccent else c.inkPrimary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = left,
+                style = VaultType.MonoMicro.copy(
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    letterSpacing = 0.9.sp
+                ),
+                color = if (active) c.onAccent else c.inkPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
         Text(
             text = right,
             style = VaultType.MonoMicro.copy(fontSize = 8.5.sp),
@@ -748,187 +733,5 @@ private fun SidebarFullRowButton(left: String, right: String, active: Boolean, o
             maxLines = 1,
             softWrap = false
         )
-    }
-}
-
-/**
- * Exact Mobile 4-Tab Bottom Bar matching the screenshot: `GRID | INDEX | BACKUP | PREFS`.
- */
-@Composable
-private fun SwissMobileBottomBar(
-    current: MainDestination,
-    layoutMode: LayoutMode,
-    onSelectGrid: () -> Unit,
-    onSelectIndex: () -> Unit,
-    onOpenBackup: () -> Unit,
-    onSelectPrefs: () -> Unit
-) {
-    val c = VaultTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(c.canvas)
-            .navigationBarsPadding()
-    ) {
-        HorizontalDivider(color = c.hairline, thickness = 1.dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-        ) {
-            MobileBottomTab(
-                label = "GRID",
-                active = current == MainDestination.LIBRARY && layoutMode == LayoutMode.GRID,
-                onClick = onSelectGrid,
-                modifier = Modifier.weight(1f)
-            )
-            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(c.hairline))
-            MobileBottomTab(
-                label = "INDEX",
-                active = current == MainDestination.LIBRARY && layoutMode == LayoutMode.INDEX,
-                onClick = onSelectIndex,
-                modifier = Modifier.weight(1f)
-            )
-            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(c.hairline))
-            MobileBottomTab(
-                label = "BACKUP",
-                active = current == MainDestination.TAGS,
-                onClick = onOpenBackup,
-                modifier = Modifier.weight(1f)
-            )
-            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(c.hairline))
-            MobileBottomTab(
-                label = "PREFS",
-                active = current == MainDestination.SETTINGS,
-                onClick = onSelectPrefs,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun MobileBottomTab(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val c = VaultTheme.colors
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .background(if (active) c.accent else Color.Transparent)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = VaultType.MonoMicro.copy(
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                letterSpacing = 1.0.sp
-            ),
-            color = if (active) c.onAccent else c.inkSecondary,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
-@Composable
-private fun MobileBackupDialog(
-    lastBackupAt: Long,
-    appCount: Int,
-    onDismiss: () -> Unit,
-    onExport: () -> Unit,
-    onImport: () -> Unit,
-    onManageTags: () -> Unit
-) {
-    val c = VaultTheme.colors
-    val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(0.dp),
-            color = c.surface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, c.borderStrong)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(modifier = Modifier.size(6.dp).background(c.signal))
-                    Text(
-                        text = "BACKUP & ARCHIVE",
-                        style = VaultType.MonoMicro.copy(letterSpacing = 1.4.sp),
-                        color = c.inkPrimary
-                    )
-                }
-                Text(
-                    text = "${appCount.toString().padStart(2, '0')} ENTRIES · LAST EXPORT: ${if (lastBackupAt > 0) fmt.format(Date(lastBackupAt)) else "NEVER"}",
-                    style = VaultType.MonoMicro,
-                    color = c.inkTertiary
-                )
-                HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(c.accent)
-                        .clickable { onExport() }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "EXPORT JSON",
-                        style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
-                        color = c.onAccent
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, c.borderStrong)
-                        .clickable { onImport() }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "IMPORT JSON",
-                        style = VaultType.MonoMeta,
-                        color = c.inkPrimary
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, c.hairline)
-                        .clickable { onManageTags() }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "MANAGE TAGS & ICONS",
-                        style = VaultType.MonoMeta,
-                        color = c.inkSecondary
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text(
-                        text = "CLOSE",
-                        style = VaultType.MonoMicro,
-                        color = c.inkTertiary,
-                        modifier = Modifier.clickable { onDismiss() }.padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
-                }
-            }
-        }
     }
 }

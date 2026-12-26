@@ -19,9 +19,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Android
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -34,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.ContentScale
@@ -485,7 +497,8 @@ fun MatteToggleRow(
     title: String,
     subtitle: String? = null,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    leadingIcon: ImageVector? = null
 ) {
     val c = VaultTheme.colors
     Row(
@@ -496,6 +509,15 @@ fun MatteToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = c.inkSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -524,6 +546,58 @@ fun MatteToggleRow(
             )
         )
     }
+}
+
+/**
+ * Razor-sharp fixed-height single-line input box with ZERO floating-label offset so
+ * adjacent action buttons (`+`, `Fetch`) share the exact same top and bottom hairline edge.
+ */
+@Composable
+fun VaultSharpInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    heightDp: Int = 46,
+    singleLine: Boolean = true
+) {
+    val c = VaultTheme.colors
+    Box(
+        modifier = modifier
+            .height(heightDp.dp)
+            .background(c.elevated)
+            .border(1.dp, c.hairline)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                style = VaultType.MonoMeta.copy(fontSize = 11.5.sp),
+                color = c.inkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            textStyle = VaultType.MonoMeta.copy(fontSize = 11.5.sp, color = c.inkPrimary),
+            cursorBrush = SolidColor(c.accent),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+fun sourceIcon(source: AppSource?): ImageVector = when (source) {
+    null -> Icons.Outlined.Apps
+    AppSource.GITHUB -> Icons.Outlined.Code
+    AppSource.FDROID -> Icons.Outlined.Android
+    AppSource.GITLAB -> Icons.Outlined.Hub
+    AppSource.CODEBERG -> Icons.Outlined.Terminal
+    AppSource.IZZYONDROID -> Icons.Outlined.Inventory2
+    AppSource.OTHER -> Icons.Outlined.Public
 }
 
 fun formatStarCount(stars: Int): String = when {

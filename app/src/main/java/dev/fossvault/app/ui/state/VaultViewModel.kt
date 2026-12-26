@@ -178,12 +178,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             apps.isNotEmpty() &&
             (System.currentTimeMillis() - settings.lastBackupAt) > settings.backupReminderDays * 86_400_000L
 
+        val uniqueTags = tags.distinctBy { it.name.trim().lowercase() }
+        val uniqueRules = rules.distinctBy { it.urlSubstring.trim().lowercase() }
+        val uniqueBanned = banned.distinctBy { it.pattern.lowercase() }
+
         VaultUiState(
             apps = apps,
             filteredApps = filtered,
-            tags = tags,
-            autoTagRules = rules,
-            bannedStrings = banned,
+            tags = uniqueTags,
+            autoTagRules = uniqueRules,
+            bannedStrings = uniqueBanned,
             settings = settings,
             sourceCounts = sourceCounts,
             searchQuery = filter.query,

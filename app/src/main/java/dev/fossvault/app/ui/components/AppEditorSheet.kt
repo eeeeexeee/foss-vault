@@ -205,13 +205,13 @@ fun AppEditorDialog(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Source URL + Fetch button
+                    // Source URL + Fetch button (exact matching 48dp height)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        VaultSharpInput(
                             value = url,
                             onValueChange = {
                                 url = it
@@ -220,23 +220,20 @@ fun AppEditorDialog(
                                     if (detected != AppSource.OTHER) source = detected
                                 }
                             },
-                            label = { Text("Source URL *", style = VaultType.Label) },
-                            placeholder = { Text("https://github.com/owner/repo", style = VaultType.MonoMeta) },
-                            singleLine = true,
-                            textStyle = VaultType.MonoMeta.copy(fontSize = 12.sp),
-                            colors = fieldColors,
+                            placeholder = "Source URL (https://github.com/owner/repo)",
+                            heightDp = 48,
                             modifier = Modifier.weight(1f)
                         )
                         Button(
                             onClick = { triggerFetch() },
                             enabled = url.isNotBlank() && !isFetching,
-                            modifier = Modifier.height(52.dp),
-                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.height(48.dp),
+                            shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.accent,
                                 contentColor = c.onAccent
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp)
                         ) {
                             if (isFetching) {
                                 CircularProgressIndicator(
@@ -252,8 +249,8 @@ fun AppEditorDialog(
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "Fetch",
-                                    style = VaultType.Label.copy(fontWeight = FontWeight.SemiBold),
+                                    text = "FETCH",
+                                    style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
                                     maxLines = 1,
                                     softWrap = false
                                 )
