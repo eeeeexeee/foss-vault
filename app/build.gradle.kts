@@ -10,12 +10,15 @@ android {
     namespace = "dev.fossvault.app"
     compileSdk = 35
 
+    val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
+    val ciVersionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "2.4.0"
+
     defaultConfig {
         applicationId = "dev.fossvault.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = ciVersionCode
+        versionName = ciVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -23,7 +26,22 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val persistentKeystore = rootProject.file("debug.keystore")
+            if (persistentKeystore.exists()) {
+                storeFile = persistentKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

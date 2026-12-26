@@ -169,7 +169,7 @@ fun SettingsScreen(
                     softWrap = false
                 )
                 Text(
-                    text = "OFFLINE-FIRST · ZERO TELEMETRY · LOCAL ROOM DB",
+                    text = "V${dev.fossvault.app.BuildConfig.VERSION_NAME} · OFFLINE-FIRST · ROOM DB",
                     style = VaultType.MonoMicro,
                     color = c.inkTertiary
                 )
