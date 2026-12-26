@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,6 +115,8 @@ fun AppArtworkFrame(
     showCategoryWatermark: Boolean = true,
     showStatusBadge: Boolean,
     fitPaddingDp: Int = 8,
+    maxFrameHeightDp: Int = 0,
+    maxIconSizeDp: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val c = VaultTheme.colors
@@ -120,13 +124,24 @@ fun AppArtworkFrame(
     val contentScale = if (artworkScale == ArtworkScale.CROP) ContentScale.Crop else ContentScale.Fit
     val renderRealImage = artworkStyle == ArtworkStyle.ICONS && iconUrl.isNotBlank()
 
-    Box(
-        modifier = modifier
+    val frameSizeMod = if (maxFrameHeightDp > 0) {
+        Modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
+            .heightIn(max = maxFrameHeightDp.dp)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspectRatio)
+    }
+
+    Box(
+        modifier = modifier
+            .then(frameSizeMod)
             .clip(shape)
             .background(if (c.isDark) Color(0xFF141414) else Color(0xFFECEAE4))
-            .border(1.dp, c.hairline, shape)
+            .border(1.dp, c.hairline, shape),
+        contentAlignment = Alignment.Center
     ) {
         if (renderRealImage) {
             var showFallback by remember(iconUrl) { mutableStateOf(true) }
@@ -134,20 +149,33 @@ fun AppArtworkFrame(
             if (showFallback) {
                 MonogramFallback(name = name)
             }
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(iconUrl)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = "$name icon",
-                contentScale = contentScale,
-                onSuccess = { showFallback = false },
-                onError = { showFallback = true },
-                onLoading = { showFallback = true },
-                modifier = Modifier
+            val imgMod = if (artworkScale == ArtworkScale.FIT && maxIconSizeDp > 0) {
+                Modifier
+                    .padding(padding)
+                    .sizeIn(maxWidth = maxIconSizeDp.dp, maxHeight = maxIconSizeDp.dp)
+                    .fillMaxSize()
+            } else {
+                Modifier
                     .fillMaxSize()
                     .padding(padding)
-            )
+            }
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(iconUrl)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "$name icon",
+                    contentScale = contentScale,
+                    onSuccess = { showFallback = false },
+                    onError = { showFallback = true },
+                    onLoading = { showFallback = true },
+                    modifier = imgMod
+                )
+            }
         } else {
             MonogramFallback(name = name)
         }

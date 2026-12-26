@@ -249,6 +249,8 @@ fun AppDetailInspector(
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
                 MetaSpecRow("VERSION", if (entry.latestVersion.isNotBlank()) "v${entry.latestVersion}" else "—")
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                MetaSpecRow("SIZE", if (entry.apkSizeBytes > 0L) formatFileSize(entry.apkSizeBytes) else "—")
+                HorizontalDivider(color = c.hairline, thickness = 1.dp)
                 MetaSpecRow("UPDATED", dateFmt.format(Date(entry.updatedAt)))
             }
 

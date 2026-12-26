@@ -120,7 +120,7 @@ fun LibraryScreen(
         state.selectedSource?.let { append(" / ${it.shortCode}") }
     }
 
-    val isCompactPhoneCols = !showDesktopSidebarHeader && columns >= 3
+    val isTabletWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
 
     Column(
         modifier = modifier
@@ -666,7 +666,8 @@ fun LibraryScreen(
                                 categoryTag = state.tagByName[entry.category.lowercase()],
                                 cornerRadiusDp = state.cornerRadiusFor(entry),
                                 settings = state.settings,
-                                isCompactColumns = isCompactPhoneCols,
+                                columnsInRow = columns,
+                                isTabletWidth = isTabletWidth,
                                 isMultiSelectMode = state.isMultiSelectMode,
                                 isChecked = entry.id in state.selectedIds,
                                 onClick = {

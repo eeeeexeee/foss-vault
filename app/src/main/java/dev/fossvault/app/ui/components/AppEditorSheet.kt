@@ -100,6 +100,7 @@ fun AppEditorDialog(
         mutableStateOf(if ((initialEntry?.stars ?: 0) > 0) initialEntry!!.stars.toString() else "")
     }
     var versionText by remember(initialEntry) { mutableStateOf(initialEntry?.latestVersion.orEmpty()) }
+    var apkSizeBytes by remember(initialEntry) { mutableStateOf(initialEntry?.apkSizeBytes ?: 0L) }
     var notes by remember(initialEntry) { mutableStateOf(initialEntry?.notes.orEmpty()) }
 
     var isFetching by remember { mutableStateOf(false) }
@@ -125,6 +126,7 @@ fun AppEditorDialog(
                     if (meta.license.isNotBlank()) license = meta.license
                     if (meta.stars > 0) starsText = meta.stars.toString()
                     if (meta.latestVersion.isNotBlank()) versionText = meta.latestVersion
+                    if (meta.apkSizeBytes > 0L) apkSizeBytes = meta.apkSizeBytes
                     fetchNotice = (meta.note.ifBlank { "Details fetched" }) to false
                 }
                 .onFailure { err ->
@@ -482,7 +484,7 @@ fun AppEditorDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(0.dp),
                         border = BorderStroke(1.dp, c.borderStrong),
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
                     ) {
@@ -512,6 +514,7 @@ fun AppEditorDialog(
                                 license = license.trim(),
                                 stars = starsText.toIntOrNull() ?: 0,
                                 latestVersion = versionText.trim(),
+                                apkSizeBytes = apkSizeBytes,
                                 status = status.name,
                                 notes = notes.trim()
                             )
@@ -519,7 +522,7 @@ fun AppEditorDialog(
                             onDismiss()
                         },
                         enabled = url.isNotBlank() && name.isNotBlank(),
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(0.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = c.accent,
                             contentColor = c.onAccent

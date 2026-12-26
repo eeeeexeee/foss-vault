@@ -48,7 +48,8 @@ fun AppGridCard(
     categoryTag: TagEntity?,
     cornerRadiusDp: Int,
     settings: VaultSettings,
-    isCompactColumns: Boolean = false,
+    columnsInRow: Int = 2,
+    isTabletWidth: Boolean = false,
     isMultiSelectMode: Boolean,
     isChecked: Boolean,
     onClick: () -> Unit,
@@ -59,14 +60,33 @@ fun AppGridCard(
     modifier: Modifier = Modifier
 ) {
     val c = VaultTheme.colors
+    val isUltraNarrowPhone = !isTabletWidth && columnsInRow >= 3
+    val isCompactGrid = columnsInRow >= 3
     val indexStr = indexNumber.toString().padStart(2, '0')
+
+    // Keep tablet icons crisp & gallery-proportioned instead of blowing up blurry to 300dp!
+    val maxFrameHeightDp = when {
+        isTabletWidth && columnsInRow >= 3 -> 122
+        isTabletWidth && columnsInRow == 2 -> 148
+        isTabletWidth -> 176
+        else -> 0
+    }
+    val maxIconSizeDp = when {
+        isTabletWidth && columnsInRow >= 3 -> 68
+        isTabletWidth && columnsInRow == 2 -> 84
+        isTabletWidth -> 96
+        isCompactGrid -> 58
+        else -> 88
+    }
+
     val topRightMeta = when {
-        !settings.showLicenseAndStars || isCompactColumns -> ""
+        !settings.showLicenseAndStars || isUltraNarrowPhone -> ""
         entry.stars > 0 -> "${formatStarCount(entry.stars)} ★"
         entry.license.isNotBlank() -> shortLicense(entry.license)
         entry.latestVersion.isNotBlank() -> "v${entry.latestVersion}"
         else -> ""
     }
+    val sizeLabel = if (entry.apkSizeBytes > 0L) formatFileSize(entry.apkSizeBytes) else ""
 
     Column(
         modifier = modifier
@@ -83,7 +103,6 @@ fun AppGridCard(
                 onLongClick = onLongClick
             )
     ) {
-        // Thumbnail well (NO selection border when simply clicking an item!)
         Box(modifier = Modifier.fillMaxWidth()) {
             AppArtworkFrame(
                 name = entry.name,
@@ -95,10 +114,12 @@ fun AppGridCard(
                 artworkScale = settings.artworkScale,
                 artworkStyle = settings.artworkStyle,
                 cornerRadiusDp = cornerRadiusDp,
-                showSourceBadge = settings.showSourceBadgeOnArt && !isCompactColumns,
-                showCategoryWatermark = settings.showCategoryWatermarkOnArt && !isCompactColumns,
-                showStatusBadge = settings.showStatusBadgeOnArt && !isCompactColumns,
-                fitPaddingDp = if (isCompactColumns) 6 else 10,
+                showSourceBadge = settings.showSourceBadgeOnArt && !isUltraNarrowPhone,
+                showCategoryWatermark = settings.showCategoryWatermarkOnArt && !isUltraNarrowPhone,
+                showStatusBadge = settings.showStatusBadgeOnArt && !isUltraNarrowPhone,
+                fitPaddingDp = if (isCompactGrid) 8 else 12,
+                maxFrameHeightDp = maxFrameHeightDp,
+                maxIconSizeDp = maxIconSizeDp,
                 modifier = Modifier.then(
                     if (isMultiSelectMode && isChecked) {
                         Modifier.border(1.5.dp, c.signal, RoundedCornerShape(cornerRadiusDp.dp))
@@ -112,7 +133,7 @@ fun AppGridCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(if (isCompactColumns) 5.dp else 10.dp)
+                        .padding(if (isCompactGrid) 6.dp else 10.dp)
                         .size(20.dp)
                         .background(if (isChecked) c.signal else c.canvas.copy(alpha = 0.9f))
                         .border(1.dp, if (isChecked) c.signal else c.borderStrong),
@@ -130,30 +151,30 @@ fun AppGridCard(
             }
         }
 
-        Spacer(Modifier.height(if (isCompactColumns) 7.dp else 12.dp))
+        Spacer(Modifier.height(if (isCompactGrid) 8.dp else 12.dp))
 
         // Title line
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (settings.showCardIndexNumbers && !isCompactColumns) {
+            if (settings.showCardIndexNumbers && !isUltraNarrowPhone) {
                 Text(
                     text = indexStr,
-                    style = VaultType.MonoMeta,
+                    style = VaultType.MonoMeta.copy(fontSize = if (isCompactGrid) 9.5.sp else 10.5.sp),
                     color = c.inkTertiary,
                     maxLines = 1,
                     softWrap = false
                 )
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(if (isCompactGrid) 5.dp else 7.dp))
             }
-            if (settings.showTagIcons && !isCompactColumns && categoryTag != null && categoryTag.parsedIconType != TagIconType.NONE) {
-                TagIconBadge(tag = categoryTag, size = 9.dp)
-                Spacer(Modifier.width(6.dp))
+            if (settings.showTagIcons && !isUltraNarrowPhone && categoryTag != null && categoryTag.parsedIconType != TagIconType.NONE) {
+                TagIconBadge(tag = categoryTag, size = 8.dp)
+                Spacer(Modifier.width(5.dp))
             }
             Text(
                 text = entry.name,
-                style = if (isCompactColumns) VaultType.Title.copy(fontSize = 13.sp, lineHeight = 16.sp) else VaultType.Title,
+                style = if (isCompactGrid) VaultType.Title.copy(fontSize = 13.5.sp, lineHeight = 17.sp) else VaultType.Title,
                 color = c.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -163,71 +184,97 @@ fun AppGridCard(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = topRightMeta,
-                    style = VaultType.MonoMeta.copy(fontSize = 10.sp),
+                    style = VaultType.MonoMeta.copy(fontSize = if (isCompactGrid) 9.sp else 10.sp),
                     color = c.inkSecondary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 82.dp)
+                    modifier = Modifier.widthIn(max = 76.dp)
                 )
             }
         }
 
-        if (settings.showCardDescriptions && entry.description.isNotBlank() && !isCompactColumns) {
-            Spacer(Modifier.height(6.dp))
+        // Description ALWAYS shown (including Compact view!) when enabled in Settings
+        if (settings.showCardDescriptions && entry.description.isNotBlank()) {
+            Spacer(Modifier.height(if (isCompactGrid) 4.dp else 6.dp))
             Text(
                 text = entry.description,
-                style = VaultType.Body.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
+                style = VaultType.Body.copy(
+                    fontSize = if (isCompactGrid) 11.sp else 12.5.sp,
+                    lineHeight = if (isCompactGrid) 15.sp else 18.sp
+                ),
                 color = c.inkSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        if (settings.showCardTags && entry.tagList.isNotEmpty() && !isCompactColumns) {
-            Spacer(Modifier.height(7.dp))
-            Text(
-                text = entry.tagList.take(3).joinToString("  ") { "#$it" },
-                style = VaultType.MonoMicro.copy(letterSpacing = 0.4.sp),
-                color = c.inkTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        // Compact tags + APK size row
+        val showTagsHere = settings.showCardTags && entry.tagList.isNotEmpty() && !isUltraNarrowPhone
+        if (showTagsHere || (sizeLabel.isNotBlank() && !isUltraNarrowPhone)) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (showTagsHere) {
+                    Text(
+                        text = entry.tagList.take(2).joinToString(" ") { "#$it" },
+                        style = VaultType.MonoMicro.copy(letterSpacing = 0.3.sp),
+                        color = c.inkTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (sizeLabel.isNotBlank()) {
+                    Text(
+                        text = sizeLabel,
+                        style = VaultType.MonoMicro.copy(letterSpacing = 0.4.sp),
+                        color = c.inkTertiary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.weight(1f))
-        Spacer(Modifier.height(if (isCompactColumns) 8.dp else 12.dp))
+        Spacer(Modifier.height(if (isCompactGrid) 8.dp else 12.dp))
 
         HorizontalDivider(color = c.hairline, thickness = 1.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = if (isCompactColumns) 7.dp else 10.dp),
+                .padding(vertical = if (isCompactGrid) 7.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            if (settings.showRepoSlugInFooter && !isCompactColumns) {
+            if (settings.showRepoSlugInFooter && !isUltraNarrowPhone) {
                 Text(
                     text = entry.repoSlug,
-                    style = VaultType.MonoMeta.copy(fontSize = 10.sp, letterSpacing = 0.1.sp),
+                    style = VaultType.MonoMeta.copy(fontSize = if (isCompactGrid) 9.sp else 10.sp, letterSpacing = 0.1.sp),
                     color = c.inkTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
             } else {
                 Spacer(Modifier.weight(1f))
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactGrid) 7.dp else 10.dp)
             ) {
-                if (!isMultiSelectMode && !isCompactColumns) {
+                if (!isMultiSelectMode && !isUltraNarrowPhone) {
                     Text(
                         text = "EDIT",
-                        style = VaultType.MonoMicro.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+                        style = VaultType.MonoMicro.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
                         color = c.inkSecondary,
                         maxLines = 1,
                         softWrap = false,
@@ -235,7 +282,7 @@ fun AppGridCard(
                     )
                     Text(
                         text = "DEL",
-                        style = VaultType.MonoMicro.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+                        style = VaultType.MonoMicro.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
                         color = c.inkTertiary,
                         maxLines = 1,
                         softWrap = false,
@@ -253,8 +300,8 @@ fun AppGridCard(
                         Text(
                             text = "OPEN",
                             style = VaultType.MonoMicro.copy(
-                                fontSize = if (isCompactColumns) 8.5.sp else 9.5.sp,
-                                letterSpacing = 0.8.sp,
+                                fontSize = if (isCompactGrid) 8.5.sp else 9.5.sp,
+                                letterSpacing = 0.7.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = c.inkPrimary,
@@ -276,8 +323,7 @@ fun AppGridCard(
 }
 
 /**
- * Swiss Editorial INDEX Row with generous 58dp icon well (4dp FIT padding = large crisp icons!),
- * clean non-squeezed typography stack, and NO selection highlight border when clicking.
+ * Swiss Editorial INDEX Row with visible description, 58dp crisp icon, and app APK size.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -296,6 +342,7 @@ fun AppIndexRow(
 ) {
     val c = VaultTheme.colors
     val rowBg = if (isMultiSelectMode && isChecked) c.signal.copy(alpha = 0.07f) else c.canvas
+    val sizeLabel = if (entry.apkSizeBytes > 0L) formatFileSize(entry.apkSizeBytes) else ""
 
     Column(
         modifier = modifier
@@ -338,7 +385,6 @@ fun AppIndexRow(
                 )
             }
 
-            // Large, crisp 58dp icon thumbnail with minimal 4dp FIT padding
             Box(modifier = Modifier.size(58.dp)) {
                 AppArtworkFrame(
                     name = entry.name,
@@ -353,7 +399,8 @@ fun AppIndexRow(
                     showSourceBadge = false,
                     showCategoryWatermark = false,
                     showStatusBadge = false,
-                    fitPaddingDp = 4
+                    fitPaddingDp = 4,
+                    maxIconSizeDp = 50
                 )
             }
 
@@ -365,6 +412,16 @@ fun AppIndexRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                // Description visibly displayed in Index view!
+                if (settings.showCardDescriptions && entry.description.isNotBlank()) {
+                    Text(
+                        text = entry.description,
+                        style = VaultType.Body.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                        color = c.inkSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -380,29 +437,30 @@ fun AppIndexRow(
                         TagIconBadge(tag = categoryTag, size = 8.dp)
                     }
                     if (settings.showLicenseAndStars) {
-                        val meta = when {
-                            entry.stars > 0 -> "${formatStarCount(entry.stars)} ★"
-                            entry.license.isNotBlank() -> shortLicense(entry.license)
-                            else -> entry.category.uppercase()
+                        val meta = buildList {
+                            if (entry.stars > 0) add("${formatStarCount(entry.stars)} ★")
+                            else if (entry.license.isNotBlank()) add(shortLicense(entry.license))
+                            if (sizeLabel.isNotBlank()) add(sizeLabel)
+                        }.joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(
+                                text = meta,
+                                style = VaultType.MonoMicro,
+                                color = c.inkTertiary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                    } else if (sizeLabel.isNotBlank()) {
                         Text(
-                            text = meta,
+                            text = sizeLabel,
                             style = VaultType.MonoMicro,
                             color = c.inkTertiary,
                             maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
                     }
-                }
-                if (settings.showRepoSlugInFooter) {
-                    Text(
-                        text = entry.repoSlug,
-                        style = VaultType.MonoMicro.copy(letterSpacing = 0.2.sp),
-                        color = c.inkTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
 

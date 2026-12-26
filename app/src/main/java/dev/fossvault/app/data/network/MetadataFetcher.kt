@@ -14,6 +14,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
@@ -31,6 +32,7 @@ data class FetchedMetadata(
     val license: String = "",
     val stars: Int = 0,
     val latestVersion: String = "",
+    val apkSizeBytes: Long = 0L,
     val note: String = ""
 )
 
@@ -122,17 +124,34 @@ class MetadataFetcher {
             ?.take(5)
             .orEmpty()
 
-        // Try fetching latest release tag (non-fatal)
-        val latestVersion = runCatching {
+        // Try fetching latest release tag & APK size (non-fatal)
+        var latestVersion = ""
+        var apkSizeBytes = 0L
+        runCatching {
             val relBody = executeGet(
                 "https://api.github.com/repos/$owner/$repo/releases/latest",
                 accept = "application/vnd.github+json"
             )
             relBody?.let {
-                json.parseToJsonElement(it).jsonObject["tag_name"]?.jsonPrimitive?.contentOrNull
-                    ?.removePrefix("v")
+                val relObj = json.parseToJsonElement(it).jsonObject
+                latestVersion = relObj["tag_name"]?.jsonPrimitive?.contentOrNull
+                    ?.removePrefix("v").orEmpty()
+                val apkSizes = relObj["assets"]?.jsonArray.orEmpty().mapNotNull { el ->
+                    val a = el.jsonObject
+                    val n = a["name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
+                    val sz = a["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    if (n.endsWith(".apk") && sz > 0L) n to sz else null
+                }
+                apkSizeBytes = apkSizes.maxByOrNull { (n, _) ->
+                    when {
+                        n.contains("arm64") -> 3
+                        n.contains("universal") -> 2
+                        !n.contains("armeabi") && !n.contains("x86") -> 1
+                        else -> 0
+                    }
+                }?.second ?: 0L
             }
-        }.getOrNull().orEmpty()
+        }
 
         return FetchedMetadata(
             normalizedUrl = "https://github.com/$owner/$repo",
@@ -144,6 +163,7 @@ class MetadataFetcher {
             license = license,
             stars = stars,
             latestVersion = latestVersion,
+            apkSizeBytes = apkSizeBytes,
             note = "Fetched from GitHub API"
         )
     }
@@ -203,6 +223,22 @@ class MetadataFetcher {
             ?.take(5)
             .orEmpty()
 
+        var latestVersion = ""
+        var apkSizeBytes = 0L
+        runCatching {
+            val relBody = executeGet("https://codeberg.org/api/v1/repos/$owner/$repo/releases/latest")
+            relBody?.let {
+                val relObj = json.parseToJsonElement(it).jsonObject
+                latestVersion = relObj["tag_name"]?.jsonPrimitive?.contentOrNull?.removePrefix("v").orEmpty()
+                apkSizeBytes = relObj["assets"]?.jsonArray.orEmpty().firstNotNullOfOrNull { el ->
+                    val a = el.jsonObject
+                    val n = a["name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
+                    val sz = a["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    if (n.endsWith(".apk") && sz > 0L) sz else null
+                } ?: 0L
+            }
+        }
+
         return FetchedMetadata(
             normalizedUrl = "https://codeberg.org/$owner/$repo",
             name = name.ifBlank { repo },
@@ -211,6 +247,8 @@ class MetadataFetcher {
             source = AppSource.CODEBERG,
             tags = topics,
             stars = stars,
+            latestVersion = latestVersion,
+            apkSizeBytes = apkSizeBytes,
             note = "Fetched from Codeberg API"
         )
     }
@@ -229,6 +267,7 @@ class MetadataFetcher {
         val iconUrl = "https://f-droid.org/repo/icons-640/$pkgId.png"
 
         var latestVersion = ""
+        var apkSizeBytes = 0L
         runCatching {
             val apiBody = executeGet("https://f-droid.org/api/v1/packages/$pkgId")
             if (apiBody != null) {
@@ -240,6 +279,10 @@ class MetadataFetcher {
                         suggestedCode != null && it.jsonObject["versionCode"]?.jsonPrimitive?.intOrNull == suggestedCode
                     } ?: packages.first()
                     latestVersion = matched.jsonObject["versionName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val vCode = matched.jsonObject["versionCode"]?.jsonPrimitive?.intOrNull
+                    if (vCode != null) {
+                        apkSizeBytes = executeHeadContentLength("https://f-droid.org/repo/${pkgId}_${vCode}.apk")
+                    }
                 }
             }
         }
@@ -283,6 +326,7 @@ class MetadataFetcher {
             source = AppSource.FDROID,
             license = license,
             latestVersion = latestVersion,
+            apkSizeBytes = apkSizeBytes,
             note = if (description.isNotBlank()) "Fetched from F-Droid" else "F-Droid package detected — add description manually if needed"
         )
     }
@@ -352,6 +396,18 @@ class MetadataFetcher {
             return response.body?.string()
         }
     }
+
+    private fun executeHeadContentLength(url: String): Long = runCatching {
+        val req = Request.Builder()
+            .url(url)
+            .head()
+            .header("User-Agent", "FOSSVault-Android/2.4")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) 0L
+            else resp.header("Content-Length")?.toLongOrNull() ?: 0L
+        }
+    }.getOrDefault(0L)
 
     private fun extractMeta(html: String, attr: String, value: String): String? {
         val p1 = Pattern.compile(

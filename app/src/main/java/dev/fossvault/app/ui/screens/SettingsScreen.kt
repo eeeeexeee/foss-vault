@@ -4,11 +4,16 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +43,7 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FormatListNumbered
@@ -59,12 +65,16 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,6 +89,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import dev.fossvault.app.data.model.AccentPreset
 import dev.fossvault.app.data.model.ArtworkScale
 import dev.fossvault.app.data.model.ArtworkStyle
@@ -108,6 +119,7 @@ private enum class PendingDangerAction {
     WIPE_ALL
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     state: VaultUiState,
@@ -146,6 +158,10 @@ fun SettingsScreen(
     var glToken by remember(s.gitlabToken) { mutableStateOf(s.gitlabToken) }
     var cbToken by remember(s.codebergToken) { mutableStateOf(s.codebergToken) }
     var pendingDanger by remember { mutableStateOf<PendingDangerAction?>(null) }
+    var pendingDeleteRule by remember { mutableStateOf<AutoTagRule?>(null) }
+    var pendingDeleteBanned by remember { mutableStateOf<BannedString?>(null) }
+    var editingRule by remember { mutableStateOf<AutoTagRule?>(null) }
+    var editingBanned by remember { mutableStateOf<BannedString?>(null) }
 
     fun optIcon(icon: ImageVector): ImageVector? = if (showIcons) icon else null
 
@@ -492,44 +508,75 @@ fun SettingsScreen(
                             .nestedScroll(rulesIsolator)
                     ) {
                         items(state.autoTagRules, key = { it.id }) { rule ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = rule.urlSubstring,
-                                        style = VaultType.MonoMeta,
-                                        color = c.inkPrimary
-                                    )
-                                    Text(
-                                        text = listOfNotNull(
-                                            rule.assignSource.takeIf { it.isNotBlank() }?.let { "→ $it" },
-                                            rule.assignCategory.takeIf { it.isNotBlank() }?.let { "CAT: $it" },
-                                            rule.assignTag.takeIf { it.isNotBlank() }?.let { "#$it" }
-                                        ).joinToString("  ").ifBlank { "Match only" },
-                                        style = VaultType.MonoMicro,
-                                        color = c.signal
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onDeleteAutoTagRule(rule) },
-                                    modifier = Modifier.size(30.dp)
+                            var menuOpen by remember { mutableStateOf(false) }
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = { menuOpen = true }
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Delete rule",
-                                        tint = c.inkTertiary,
-                                        modifier = Modifier.size(16.dp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = rule.urlSubstring,
+                                            style = VaultType.MonoMeta,
+                                            color = if (rule.enabled) c.inkPrimary else c.inkTertiary
+                                        )
+                                        Text(
+                                            text = listOfNotNull(
+                                                if (!rule.enabled) "PAUSED" else null,
+                                                rule.assignSource.takeIf { it.isNotBlank() }?.let { "→ $it" },
+                                                rule.assignCategory.takeIf { it.isNotBlank() }?.let { "CAT: $it" },
+                                                rule.assignTag.takeIf { it.isNotBlank() }?.let { "#$it" }
+                                            ).joinToString("  ").ifBlank { "Match only" },
+                                            style = VaultType.MonoMicro,
+                                            color = if (rule.enabled) c.signal else c.inkTertiary
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { pendingDeleteRule = rule },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Delete rule",
+                                            tint = c.inkTertiary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("EDIT RULE", style = VaultType.MonoMeta) },
+                                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        onClick = {
+                                            menuOpen = false
+                                            editingRule = rule
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("DELETE", style = VaultType.MonoMeta, color = c.danger) },
+                                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = c.danger, modifier = Modifier.size(16.dp)) },
+                                        onClick = {
+                                            menuOpen = false
+                                            pendingDeleteRule = rule
+                                        }
                                     )
                                 }
                             }
                             HorizontalDivider(color = c.hairline, thickness = 0.5.dp)
                         }
                     }
+                    Text(
+                        text = "LONG-PRESS ANY RULE TO EDIT",
+                        style = VaultType.MonoMicro.copy(fontSize = 8.5.sp),
+                        color = c.inkTertiary
+                    )
 
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -583,34 +630,64 @@ fun SettingsScreen(
                             .nestedScroll(bannedIsolator)
                     ) {
                         items(state.bannedStrings, key = { it.id }) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = item.pattern,
-                                    style = VaultType.MonoMeta,
-                                    color = c.inkPrimary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = { onDeleteBannedString(item) },
-                                    modifier = Modifier.size(30.dp)
+                            var menuOpen by remember { mutableStateOf(false) }
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = { menuOpen = true }
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Delete pattern",
-                                        tint = c.inkTertiary,
-                                        modifier = Modifier.size(16.dp)
+                                    Text(
+                                        text = if (item.enabled) item.pattern else "${item.pattern} (PAUSED)",
+                                        style = VaultType.MonoMeta,
+                                        color = if (item.enabled) c.inkPrimary else c.inkTertiary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { pendingDeleteBanned = item },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Delete pattern",
+                                            tint = c.inkTertiary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("EDIT STRING", style = VaultType.MonoMeta) },
+                                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        onClick = {
+                                            menuOpen = false
+                                            editingBanned = item
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("DELETE", style = VaultType.MonoMeta, color = c.danger) },
+                                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = c.danger, modifier = Modifier.size(16.dp)) },
+                                        onClick = {
+                                            menuOpen = false
+                                            pendingDeleteBanned = item
+                                        }
                                     )
                                 }
                             }
                             HorizontalDivider(color = c.hairline, thickness = 0.5.dp)
                         }
                     }
+                    Text(
+                        text = "LONG-PRESS ANY STRING TO EDIT",
+                        style = VaultType.MonoMicro.copy(fontSize = 8.5.sp),
+                        color = c.inkTertiary
+                    )
 
                     Button(
                         onClick = onCleanExistingLibrary,
@@ -816,6 +893,235 @@ fun SettingsScreen(
                 onDismiss = { pendingDanger = null },
                 onConfirm = onWipeAllData
             )
+        }
+    }
+
+    pendingDeleteRule?.let { rule ->
+        DestructiveConfirmDialog(
+            title = "Delete auto-tag rule?",
+            message = "Remove the rule matching \"${rule.urlSubstring}\"? Existing apps keep their saved tags.",
+            confirmLabel = "Delete",
+            onDismiss = { pendingDeleteRule = null },
+            onConfirm = { onDeleteAutoTagRule(rule) }
+        )
+    }
+
+    pendingDeleteBanned?.let { item ->
+        DestructiveConfirmDialog(
+            title = "Delete banned string?",
+            message = "Stop stripping \"${item.pattern}\" from fetched app titles?",
+            confirmLabel = "Delete",
+            onDismiss = { pendingDeleteBanned = null },
+            onConfirm = { onDeleteBannedString(item) }
+        )
+    }
+
+    editingRule?.let { rule ->
+        EditAutoTagRuleDialog(
+            initial = rule,
+            categories = state.categories.map { it.name },
+            onDismiss = { editingRule = null },
+            onSave = { updated ->
+                onSaveAutoTagRule(updated)
+                editingRule = null
+            }
+        )
+    }
+
+    editingBanned?.let { item ->
+        EditBannedStringDialog(
+            initial = item,
+            onDismiss = { editingBanned = null },
+            onSave = { updated ->
+                onSaveBannedString(updated)
+                editingBanned = null
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditAutoTagRuleDialog(
+    initial: AutoTagRule,
+    categories: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (AutoTagRule) -> Unit
+) {
+    val c = VaultTheme.colors
+    var urlSub by remember(initial) { mutableStateOf(initial.urlSubstring) }
+    var tagText by remember(initial) { mutableStateOf(initial.assignTag) }
+    var categoryText by remember(initial) { mutableStateOf(initial.assignCategory) }
+    var enabled by remember(initial) { mutableStateOf(initial.enabled) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(0.dp),
+            color = c.surface,
+            border = BorderStroke(1.dp, c.borderStrong)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "EDIT AUTO-TAG RULE",
+                    style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
+                    color = c.inkPrimary,
+                    modifier = Modifier.padding(16.dp)
+                )
+                HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("URL CONTAINS", style = VaultType.MonoMicro, color = c.inkTertiary)
+                    VaultSharpInput(
+                        value = urlSub,
+                        onValueChange = { urlSub = it },
+                        placeholder = "github.com",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("ASSIGN TAGS (COMMA SEPARATED)", style = VaultType.MonoMicro, color = c.inkTertiary)
+                    VaultSharpInput(
+                        value = tagText,
+                        onValueChange = { tagText = it },
+                        placeholder = "open-source",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (categories.isNotEmpty()) {
+                        Text("ASSIGN CATEGORY (OPTIONAL)", style = VaultType.MonoMicro, color = c.inkTertiary)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("").plus(categories).forEach { catName ->
+                                val selected = categoryText.equals(catName, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .background(if (selected) c.accent else c.elevated)
+                                        .border(1.dp, if (selected) c.accent else c.hairline)
+                                        .clickable { categoryText = catName }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = if (catName.isBlank()) "NONE" else catName.uppercase(),
+                                        style = VaultType.MonoMicro,
+                                        color = if (selected) c.onAccent else c.inkSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("RULE ENABLED", style = VaultType.MonoMicro, color = c.inkPrimary)
+                        Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    }
+                }
+                HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(0.dp),
+                        border = BorderStroke(1.dp, c.borderStrong)
+                    ) {
+                        Text("CANCEL", style = VaultType.MonoMeta, color = c.inkPrimary, maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = {
+                            onSave(
+                                initial.copy(
+                                    urlSubstring = urlSub.trim(),
+                                    assignTag = tagText.trim(),
+                                    assignCategory = categoryText.trim(),
+                                    enabled = enabled
+                                )
+                            )
+                        },
+                        enabled = urlSub.isNotBlank(),
+                        shape = RoundedCornerShape(0.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
+                    ) {
+                        Text("SAVE", style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditBannedStringDialog(
+    initial: BannedString,
+    onDismiss: () -> Unit,
+    onSave: (BannedString) -> Unit
+) {
+    val c = VaultTheme.colors
+    var pattern by remember(initial) { mutableStateOf(initial.pattern) }
+    var enabled by remember(initial) { mutableStateOf(initial.enabled) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(0.dp),
+            color = c.surface,
+            border = BorderStroke(1.dp, c.borderStrong)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "EDIT BANNED STRING",
+                    style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
+                    color = c.inkPrimary,
+                    modifier = Modifier.padding(16.dp)
+                )
+                HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("EXACT TEXT TO STRIP (CASE-INSENSITIVE)", style = VaultType.MonoMicro, color = c.inkTertiary)
+                    VaultSharpInput(
+                        value = pattern,
+                        onValueChange = { pattern = it },
+                        placeholder = " - F-Droid",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("PATTERN ENABLED", style = VaultType.MonoMicro, color = c.inkPrimary)
+                        Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    }
+                }
+                HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(0.dp),
+                        border = BorderStroke(1.dp, c.borderStrong)
+                    ) {
+                        Text("CANCEL", style = VaultType.MonoMeta, color = c.inkPrimary, maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = { onSave(initial.copy(pattern = pattern, enabled = enabled)) },
+                        enabled = pattern.isNotEmpty(),
+                        shape = RoundedCornerShape(0.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
+                    ) {
+                        Text("SAVE", style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
+                    }
+                }
+            }
         }
     }
 }

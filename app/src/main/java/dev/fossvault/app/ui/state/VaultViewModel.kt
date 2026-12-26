@@ -371,7 +371,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Downloads ---
     suspend fun resolveApkAssets(entry: AppEntry): Result<List<ReleaseAsset>> =
-        downloader.resolveApkAssets(entry, uiState.value.settings)
+        downloader.resolveApkAssets(entry, uiState.value.settings).onSuccess { assets ->
+            val bestSize = assets.firstOrNull { it.sizeBytes > 0L }?.sizeBytes ?: 0L
+            if (bestSize > 0L && entry.apkSizeBytes != bestSize) {
+                viewModelScope.launch {
+                    db.appDao().update(entry.copy(apkSizeBytes = bestSize, updatedAt = System.currentTimeMillis()))
+                }
+            }
+        }
 
     fun startApkDownload(entry: AppEntry, asset: ReleaseAsset) {
         val currentSettings = uiState.value.settings
@@ -427,6 +434,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         downloadedAt = System.currentTimeMillis()
                     )
                 )
+                if (totalBytes > 0L && entry.apkSizeBytes != totalBytes) {
+                    db.appDao().update(entry.copy(apkSizeBytes = totalBytes, updatedAt = System.currentTimeMillis()))
+                }
                 _events.emit(VaultEvent.Message("Downloaded ${entry.name}"))
             }.onFailure { err ->
                 db.downloadDao().update(
@@ -555,8 +565,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val cleanSub = rule.urlSubstring.trim()
             if (cleanSub.isBlank()) return@launch
-            val existing = db.autoTagRuleDao().getAll()
-                .firstOrNull { it.urlSubstring.trim().equals(cleanSub, ignoreCase = true) }
             val inferredSource = rule.assignSource.ifBlank {
                 AppSource.fromUrl(cleanSub).takeIf { it != AppSource.OTHER }?.name.orEmpty()
             }
@@ -566,6 +574,22 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         cat.name.equals(AppSource.fromNameSafe(inferredSource).displayName, ignoreCase = true)
                 }?.name.orEmpty()
             }
+
+            if (rule.id != 0L) {
+                db.autoTagRuleDao().update(
+                    rule.copy(
+                        urlSubstring = cleanSub,
+                        assignTag = rule.assignTag.trim(),
+                        assignSource = inferredSource,
+                        assignCategory = inferredCategory
+                    )
+                )
+                _events.emit(VaultEvent.Message("Updated rule for $cleanSub"))
+                return@launch
+            }
+
+            val existing = db.autoTagRuleDao().getAll()
+                .firstOrNull { it.urlSubstring.trim().equals(cleanSub, ignoreCase = true) }
 
             if (existing != null) {
                 db.autoTagRuleDao().update(
@@ -593,12 +617,20 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteAutoTagRule(rule: AutoTagRule) {
-        viewModelScope.launch { db.autoTagRuleDao().delete(rule) }
+        viewModelScope.launch {
+            db.autoTagRuleDao().delete(rule)
+            _events.emit(VaultEvent.Message("Deleted rule for ${rule.urlSubstring}"))
+        }
     }
 
     fun saveBannedString(item: BannedString) {
         viewModelScope.launch {
             if (item.pattern.isEmpty()) return@launch
+            if (item.id != 0L) {
+                db.bannedStringDao().update(item)
+                _events.emit(VaultEvent.Message("Updated cleaner string"))
+                return@launch
+            }
             val existing = db.bannedStringDao().getAll()
                 .firstOrNull { it.pattern.equals(item.pattern, ignoreCase = true) }
             if (existing != null) {
@@ -611,7 +643,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteBannedString(item: BannedString) {
-        viewModelScope.launch { db.bannedStringDao().delete(item) }
+        viewModelScope.launch {
+            db.bannedStringDao().delete(item)
+            _events.emit(VaultEvent.Message("Deleted cleaner string"))
+        }
     }
 
     fun cleanExistingLibrary() {

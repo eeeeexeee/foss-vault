@@ -152,6 +152,7 @@ data class AppEntry(
     val license: String = "",
     val stars: Int = 0,
     val latestVersion: String = "",
+    val apkSizeBytes: Long = 0L,
     val status: String = AppStatus.SAVED.name,
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
