@@ -1,0 +1,39 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Files for the ART/Dalvik VM
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+build/
+app/build/
+.gradle/
+
+# Local configuration file
+local.properties
+
+# Keystores & secrets (NEVER commit)
+*.keystore
+*.jks
+debug.keystore
+
+# Local AI model files
+*.litertlm
+*.tflite
+*.onnx
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/

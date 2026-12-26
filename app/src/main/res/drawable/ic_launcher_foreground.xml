@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist architectural vault frame -->
+    <path
+        android:pathData="M34,34 L74,34 L74,74 L34,74 Z"
+        android:strokeWidth="3.5"
+        android:strokeColor="#ECEAE4"
+        android:fillColor="#00000000" />
+    <!-- Crisp diagonal index rule -->
+    <path
+        android:pathData="M34,54 L74,54"
+        android:strokeWidth="2.5"
+        android:strokeColor="#ECEAE4" />
+    <path
+        android:pathData="M54,34 L54,74"
+        android:strokeWidth="2.5"
+        android:strokeColor="#ECEAE4" />
+    <!-- Solid bottom-right bone block -->
+    <path
+        android:pathData="M54,54 L74,54 L74,74 L54,74 Z"
+        android:fillColor="#ECEAE4" />
+    <!-- Signature terracotta archive dot -->
+    <path
+        android:pathData="M44,44 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"
+        android:fillColor="#D95F43" />
+</vector>

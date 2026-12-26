@@ -1,0 +1,2 @@
+-keepattributes *Annotation*
+-keepclassmembers class dev.fossvault.app.data.model.** { *; }
