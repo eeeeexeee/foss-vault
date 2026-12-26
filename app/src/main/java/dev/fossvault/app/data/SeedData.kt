@@ -9,13 +9,16 @@ import dev.fossvault.app.data.model.TagEntity
 import dev.fossvault.app.data.model.TagIconType
 
 object SeedData {
+    // Editable, deletable default categories matching FOSS sources (GitHub, F-Droid, GitLab, Codeberg, IzzyOnDroid)
     val defaultTags = listOf(
-        TagEntity(name = "Media", colorHex = 0xFFD8E800, iconType = TagIconType.NONE.name, isCategory = true),
-        TagEntity(name = "Navigation", colorHex = 0xFF8A8A8A, iconType = TagIconType.NONE.name, isCategory = true),
-        TagEntity(name = "Privacy", colorHex = 0xFF7CA886, iconType = TagIconType.NONE.name, isCategory = true),
-        TagEntity(name = "System", colorHex = 0xFFD95F43, iconType = TagIconType.NONE.name, isCategory = true),
-        TagEntity(name = "Utility", colorHex = 0xFF7A9AB5, iconType = TagIconType.NONE.name, isCategory = true)
+        TagEntity(name = "GitHub", colorHex = 0xFF8C8C8C, iconType = TagIconType.NONE.name, isCategory = true),
+        TagEntity(name = "F-Droid", colorHex = 0xFF7CA886, iconType = TagIconType.NONE.name, isCategory = true),
+        TagEntity(name = "GitLab", colorHex = 0xFFD95F43, iconType = TagIconType.NONE.name, isCategory = true),
+        TagEntity(name = "Codeberg", colorHex = 0xFF7A9AB5, iconType = TagIconType.NONE.name, isCategory = true),
+        TagEntity(name = "IzzyOnDroid", colorHex = 0xFFC29B48, iconType = TagIconType.NONE.name, isCategory = true)
     )
+
+    val oldDefaultCategoryNames = setOf("media", "navigation", "privacy", "system", "utility")
 
     val defaultApps: List<AppEntry>
         get() {
@@ -27,7 +30,7 @@ object SeedData {
                     iconUrl = "",
                     description = "Using system APIs directly with adb/root privileges from normal apps through a Java process started with app_process.",
                     source = AppSource.GITHUB.name,
-                    category = "System",
+                    category = "GitHub",
                     tags = "adb,rootless,system",
                     license = "Apache-2.0",
                     stars = 12400,
@@ -42,7 +45,7 @@ object SeedData {
                     iconUrl = "",
                     description = "Uninstall any Android app without root using Shizuku and Universal Android Debloater recommendations.",
                     source = AppSource.GITHUB.name,
-                    category = "System",
+                    category = "GitHub",
                     tags = "debloat,shizuku,android",
                     license = "GPL-3.0",
                     stars = 2100,
@@ -57,7 +60,7 @@ object SeedData {
                     iconUrl = "",
                     description = "Rootless firewall for Android powered by Shizuku to isolate per-app network access without VPN overhead.",
                     source = AppSource.GITHUB.name,
-                    category = "Privacy",
+                    category = "GitHub",
                     tags = "firewall,shizuku,privacy",
                     license = "GPL-3.0",
                     stars = 640,
@@ -72,9 +75,9 @@ object SeedData {
                     iconUrl = "",
                     description = "Offline mobile maps and GPS navigation built on OpenStreetMap data with routing, contours, and trail overlays.",
                     source = AppSource.FDROID.name,
-                    category = "Navigation",
+                    category = "F-Droid",
                     tags = "maps,gps,offline",
-                    license = "GPLv3",
+                    license = "GPL-3.0",
                     stars = 0,
                     latestVersion = "4.9.10",
                     status = AppStatus.INSTALLED.name,
@@ -87,7 +90,7 @@ object SeedData {
                     iconUrl = "",
                     description = "Customizable and privacy-conscious open-source keyboard based on AOSP with zero internet permission.",
                     source = AppSource.GITHUB.name,
-                    category = "Utility",
+                    category = "GitHub",
                     tags = "keyboard,aosp,privacy",
                     license = "GPL-3.0",
                     stars = 3200,
@@ -102,7 +105,7 @@ object SeedData {
                     iconUrl = "",
                     description = "Cross-platform AirDrop alternative for sharing files and messages securely over your local Wi-Fi network.",
                     source = AppSource.GITHUB.name,
-                    category = "Utility",
+                    category = "GitHub",
                     tags = "lan,sharing,cross-platform",
                     license = "Apache-2.0",
                     stars = 54800,
@@ -117,7 +120,7 @@ object SeedData {
                     iconUrl = "",
                     description = "Get Android app updates straight from the source — GitHub, GitLab, F-Droid, Codeberg, and direct APK links.",
                     source = AppSource.GITHUB.name,
-                    category = "System",
+                    category = "GitHub",
                     tags = "updater,apk,foss",
                     license = "GPL-3.0",
                     stars = 9800,
@@ -132,7 +135,7 @@ object SeedData {
                     iconUrl = "",
                     description = "Video and audio downloader for Android built around yt-dlp with clean Material You aesthetics and command templates.",
                     source = AppSource.GITHUB.name,
-                    category = "Media",
+                    category = "GitHub",
                     tags = "yt-dlp,video,audio",
                     license = "GPL-3.0",
                     stars = 18200,
@@ -145,11 +148,11 @@ object SeedData {
         }
 
     val defaultAutoTagRules = listOf(
-        AutoTagRule(urlSubstring = "f-droid.org", assignSource = AppSource.FDROID.name, assignTag = "fdroid"),
-        AutoTagRule(urlSubstring = "apt.izzysoft.de", assignSource = AppSource.IZZYONDROID.name, assignTag = "izzy"),
-        AutoTagRule(urlSubstring = "github.com", assignSource = AppSource.GITHUB.name, assignTag = "open-source"),
-        AutoTagRule(urlSubstring = "codeberg.org", assignSource = AppSource.CODEBERG.name, assignTag = "codeberg"),
-        AutoTagRule(urlSubstring = "gitlab.com", assignSource = AppSource.GITLAB.name, assignTag = "gitlab")
+        AutoTagRule(urlSubstring = "f-droid.org", assignSource = AppSource.FDROID.name, assignCategory = "F-Droid", assignTag = "fdroid"),
+        AutoTagRule(urlSubstring = "apt.izzysoft.de", assignSource = AppSource.IZZYONDROID.name, assignCategory = "IzzyOnDroid", assignTag = "izzy"),
+        AutoTagRule(urlSubstring = "github.com", assignSource = AppSource.GITHUB.name, assignCategory = "GitHub", assignTag = "open-source"),
+        AutoTagRule(urlSubstring = "codeberg.org", assignSource = AppSource.CODEBERG.name, assignCategory = "Codeberg", assignTag = "codeberg"),
+        AutoTagRule(urlSubstring = "gitlab.com", assignSource = AppSource.GITLAB.name, assignCategory = "GitLab", assignTag = "gitlab")
     )
 
     val defaultBannedStrings = listOf(

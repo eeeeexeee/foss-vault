@@ -3,10 +3,10 @@ package dev.fossvault.app.ui.state
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.fossvault.app.FossVaultApp
-import dev.fossvault.app.data.SeedData
 import dev.fossvault.app.data.automation.LibraryAutomation
 import dev.fossvault.app.data.backup.BackupManager
 import dev.fossvault.app.data.db.AppDatabase
@@ -15,12 +15,14 @@ import dev.fossvault.app.data.model.AppSource
 import dev.fossvault.app.data.model.AppStatus
 import dev.fossvault.app.data.model.AutoTagRule
 import dev.fossvault.app.data.model.BannedString
+import dev.fossvault.app.data.model.DownloadStatus
+import dev.fossvault.app.data.model.DownloadedFile
 import dev.fossvault.app.data.model.SortOption
 import dev.fossvault.app.data.model.TagEntity
-import dev.fossvault.app.data.model.TagIconType
 import dev.fossvault.app.data.model.ThemeMode
 import dev.fossvault.app.data.model.VaultSettings
 import dev.fossvault.app.data.network.FetchedMetadata
+import dev.fossvault.app.data.network.ReleaseAsset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,7 @@ sealed class VaultEvent {
 
 enum class MainDestination(val label: String) {
     LIBRARY("Library"),
+    DOWNLOADS("Downloads"),
     TAGS("Tags"),
     SETTINGS("Settings")
 }
@@ -52,13 +55,14 @@ data class VaultUiState(
     val tags: List<TagEntity> = emptyList(),
     val autoTagRules: List<AutoTagRule> = emptyList(),
     val bannedStrings: List<BannedString> = emptyList(),
+    val downloads: List<DownloadedFile> = emptyList(),
     val settings: VaultSettings = VaultSettings(),
     val sourceCounts: Map<AppSource, Int> = emptyMap(),
     val searchQuery: String = "",
     val selectedSource: AppSource? = null,
     val selectedCategory: String? = null,
     val selectedStatusFilter: AppStatus? = null,
-    val sortOption: SortOption = SortOption.NEWEST,
+    val sortOption: SortOption = SortOption.INDEX,
     val selectedAppId: Long? = null,
     val isMultiSelectMode: Boolean = false,
     val selectedIds: Set<Long> = emptySet(),
@@ -69,11 +73,9 @@ data class VaultUiState(
     val customTags: List<TagEntity> get() = tags.filter { !it.isCategory }
     val tagByName: Map<String, TagEntity>
         get() = tags.associateBy { it.name.lowercase() }
+    val activeDownloadCount: Int
+        get() = downloads.count { it.parsedStatus == DownloadStatus.DOWNLOADING }
 
-    /**
-     * Resolves corner radius for an app card using per-tag override first
-     * (category tag, then any matching custom tag), falling back to global radius.
-     */
     fun cornerRadiusFor(entry: AppEntry): Int {
         val catOverride = tagByName[entry.category.lowercase()]?.cornerRadiusOverride ?: -1
         if (catOverride >= 0) return catOverride
@@ -90,6 +92,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val db = app.database
     private val prefs = app.settingsRepository
     private val fetcher = app.metadataFetcher
+    private val downloader = app.appDownloader
 
     private val _searchQuery = MutableStateFlow("")
     private val _selectedSource = MutableStateFlow<AppSource?>(null)
@@ -128,6 +131,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         db.tagDao().observeAll(),
         db.autoTagRuleDao().observeAll(),
         db.bannedStringDao().observeAll(),
+        db.downloadDao().observeAll(),
         prefs.settingsFlow,
         filterFlow,
         selectionFlow
@@ -140,9 +144,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val rules = args[2] as List<AutoTagRule>
         @Suppress("UNCHECKED_CAST")
         val banned = args[3] as List<BannedString>
-        val settings = args[4] as VaultSettings
-        val filter = args[5] as FilterState
-        val selection = args[6] as SelectionState
+        @Suppress("UNCHECKED_CAST")
+        val downloads = args[4] as List<DownloadedFile>
+        val settings = args[5] as VaultSettings
+        val filter = args[6] as FilterState
+        val selection = args[7] as SelectionState
 
         val sourceCounts = AppSource.entries.associateWith { src ->
             apps.count { it.parsedSource == src }
@@ -152,7 +158,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val filtered = apps.filter { entry ->
             val matchesSource = filter.source == null || entry.parsedSource == filter.source
             val matchesCategory = filter.category == null ||
-                entry.category.equals(filter.category, ignoreCase = true)
+                entry.category.equals(filter.category, ignoreCase = true) ||
+                entry.tagList.any { it.equals(filter.category, ignoreCase = true) }
             val matchesStatus = filter.status == null || entry.parsedStatus == filter.status
             val matchesQuery = query.isEmpty() ||
                 entry.name.lowercase().contains(query) ||
@@ -188,6 +195,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             tags = uniqueTags,
             autoTagRules = uniqueRules,
             bannedStrings = uniqueBanned,
+            downloads = downloads,
             settings = settings,
             sourceCounts = sourceCounts,
             searchQuery = filter.query,
@@ -235,11 +243,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Automatically exits selection mode whenever the user deselects the last item.
+     */
     fun toggleSelection(id: Long) {
         val current = _selectedIds.value
         val next = if (id in current) current - id else current + id
         _selectedIds.value = next
-        if (next.isEmpty() && !_isMultiSelectMode.value) {
+        if (next.isEmpty()) {
             _isMultiSelectMode.value = false
         }
     }
@@ -250,6 +261,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearSelection() {
         _selectedIds.value = emptySet()
+        _isMultiSelectMode.value = false
     }
 
     fun exitMultiSelect() {
@@ -281,8 +293,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val mergedTags = (entry.tagList.map { it.lowercase() } + ruleMatch.addedTags)
                 .distinct()
                 .joinToString(",")
+            val finalCategory = if (ruleMatch.categoryOverride != null && entry.id == 0L && entry.category.isBlank()) {
+                ruleMatch.categoryOverride
+            } else {
+                entry.category
+            }
             val finalEntry = entry.copy(
                 name = cleanedName,
+                category = finalCategory,
                 tags = mergedTags,
                 updatedAt = System.currentTimeMillis()
             )
@@ -351,6 +369,127 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- Downloads ---
+    suspend fun resolveApkAssets(entry: AppEntry): Result<List<ReleaseAsset>> =
+        downloader.resolveApkAssets(entry, uiState.value.settings)
+
+    fun startApkDownload(entry: AppEntry, asset: ReleaseAsset) {
+        val currentSettings = uiState.value.settings
+        viewModelScope.launch {
+            val rowId = db.downloadDao().insert(
+                DownloadedFile(
+                    appName = entry.name,
+                    fileName = asset.name,
+                    version = asset.version.ifBlank { entry.latestVersion },
+                    sourceUrl = entry.url,
+                    downloadUrl = asset.downloadUrl,
+                    status = DownloadStatus.DOWNLOADING.name,
+                    progress = 0,
+                    downloadedAt = System.currentTimeMillis()
+                )
+            )
+            _events.emit(VaultEvent.Message("Downloading ${asset.name}..."))
+
+            downloader.downloadToStorage(
+                context = app.applicationContext,
+                asset = asset,
+                source = entry.parsedSource,
+                settings = currentSettings,
+                onProgress = { pct, bytes ->
+                    db.downloadDao().update(
+                        DownloadedFile(
+                            id = rowId,
+                            appName = entry.name,
+                            fileName = asset.name,
+                            version = asset.version.ifBlank { entry.latestVersion },
+                            sourceUrl = entry.url,
+                            downloadUrl = asset.downloadUrl,
+                            fileSizeBytes = bytes,
+                            status = DownloadStatus.DOWNLOADING.name,
+                            progress = pct,
+                            downloadedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            ).onSuccess { (localUri, totalBytes) ->
+                db.downloadDao().update(
+                    DownloadedFile(
+                        id = rowId,
+                        appName = entry.name,
+                        fileName = asset.name,
+                        version = asset.version.ifBlank { entry.latestVersion },
+                        sourceUrl = entry.url,
+                        downloadUrl = asset.downloadUrl,
+                        localUri = localUri,
+                        fileSizeBytes = totalBytes,
+                        status = DownloadStatus.COMPLETED.name,
+                        progress = 100,
+                        downloadedAt = System.currentTimeMillis()
+                    )
+                )
+                _events.emit(VaultEvent.Message("Downloaded ${entry.name}"))
+            }.onFailure { err ->
+                db.downloadDao().update(
+                    DownloadedFile(
+                        id = rowId,
+                        appName = entry.name,
+                        fileName = asset.name,
+                        version = asset.version.ifBlank { entry.latestVersion },
+                        sourceUrl = entry.url,
+                        downloadUrl = asset.downloadUrl,
+                        status = DownloadStatus.FAILED.name,
+                        progress = 0,
+                        errorMessage = err.message ?: "Download failed",
+                        downloadedAt = System.currentTimeMillis()
+                    )
+                )
+                _events.emit(VaultEvent.Message(err.message ?: "Download failed", isError = true))
+            }
+        }
+    }
+
+    fun installDownload(context: Context, item: DownloadedFile) {
+        downloader.installApk(context, item).onFailure { err ->
+            viewModelScope.launch {
+                _events.emit(VaultEvent.Message("Install failed: ${err.message}", isError = true))
+            }
+        }
+    }
+
+    fun deleteDownload(context: Context, item: DownloadedFile) {
+        viewModelScope.launch(Dispatchers.IO) {
+            downloader.deleteLocalFile(context, item.localUri)
+            db.downloadDao().delete(item)
+            _events.emit(VaultEvent.Message("Deleted ${item.fileName}"))
+        }
+    }
+
+    fun setCustomDownloadFolder(context: Context, treeUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val flags = IntentFlagsHelper.readWriteFlags()
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            val label = runCatching {
+                DocumentsContract.getTreeDocumentId(treeUri).substringAfterLast(':').ifBlank { "Custom Folder" }
+            }.getOrDefault("Custom Folder")
+            prefs.update {
+                it.copy(
+                    customDownloadTreeUri = treeUri.toString(),
+                    customDownloadFolderLabel = label
+                )
+            }
+            _events.emit(VaultEvent.Message("Download folder set to $label"))
+        }
+    }
+
+    fun resetDownloadFolderToDefault() {
+        viewModelScope.launch {
+            prefs.update { it.copy(customDownloadTreeUri = "", customDownloadFolderLabel = "") }
+            _events.emit(VaultEvent.Message("Download folder reset to Downloads/FOSSVault"))
+        }
+    }
+
     // --- Settings ---
     fun updateSettings(transform: (VaultSettings) -> VaultSettings) {
         viewModelScope.launch { prefs.update(transform) }
@@ -379,7 +518,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     // --- Tags & custom circular icons ---
     fun saveTag(tag: TagEntity) {
         viewModelScope.launch {
-            db.tagDao().insert(tag)
+            val existing = db.tagDao().getAll()
+                .firstOrNull { it.id != tag.id && it.name.trim().equals(tag.name.trim(), ignoreCase = true) }
+            if (existing != null && tag.id == 0L) {
+                db.tagDao().update(tag.copy(id = existing.id))
+            } else {
+                db.tagDao().insert(tag)
+            }
             _events.emit(VaultEvent.Message("Saved ${tag.name}"))
         }
     }
@@ -394,18 +539,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Copies a user-selected image from SAF into app internal storage (`filesDir/tag_icons/`)
-     * so custom circular tag icons work offline forever.
-     */
     suspend fun importLocalTagIcon(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.filesDir, "tag_icons").apply { mkdirs() }
             val target = File(dir, "icon_${UUID.randomUUID()}.img")
             context.contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+                target.outputStream().use { output -> input.copyTo(output) }
             }
             target.absolutePath
         }.getOrNull()
@@ -414,9 +553,42 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     // --- Automation Rules & Banned Title Strings ---
     fun saveAutoTagRule(rule: AutoTagRule) {
         viewModelScope.launch {
-            if (rule.urlSubstring.isBlank()) return@launch
-            db.autoTagRuleDao().insert(rule.copy(urlSubstring = rule.urlSubstring.trim()))
-            _events.emit(VaultEvent.Message("Saved URL auto-tag rule"))
+            val cleanSub = rule.urlSubstring.trim()
+            if (cleanSub.isBlank()) return@launch
+            val existing = db.autoTagRuleDao().getAll()
+                .firstOrNull { it.urlSubstring.trim().equals(cleanSub, ignoreCase = true) }
+            val inferredSource = rule.assignSource.ifBlank {
+                AppSource.fromUrl(cleanSub).takeIf { it != AppSource.OTHER }?.name.orEmpty()
+            }
+            val inferredCategory = rule.assignCategory.ifBlank {
+                uiState.value.categories.firstOrNull { cat ->
+                    rule.assignTag.split(",").any { it.trim().equals(cat.name, ignoreCase = true) } ||
+                        cat.name.equals(AppSource.fromNameSafe(inferredSource).displayName, ignoreCase = true)
+                }?.name.orEmpty()
+            }
+
+            if (existing != null) {
+                db.autoTagRuleDao().update(
+                    existing.copy(
+                        urlSubstring = cleanSub,
+                        assignTag = rule.assignTag.trim(),
+                        assignSource = inferredSource.ifBlank { existing.assignSource },
+                        assignCategory = inferredCategory.ifBlank { existing.assignCategory },
+                        enabled = true
+                    )
+                )
+                _events.emit(VaultEvent.Message("Updated rule for $cleanSub"))
+            } else {
+                db.autoTagRuleDao().insert(
+                    rule.copy(
+                        urlSubstring = cleanSub,
+                        assignTag = rule.assignTag.trim(),
+                        assignSource = inferredSource,
+                        assignCategory = inferredCategory
+                    )
+                )
+                _events.emit(VaultEvent.Message("Added rule for $cleanSub"))
+            }
         }
     }
 
@@ -427,8 +599,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun saveBannedString(item: BannedString) {
         viewModelScope.launch {
             if (item.pattern.isEmpty()) return@launch
-            db.bannedStringDao().insert(item)
-            _events.emit(VaultEvent.Message("Added cleaner string"))
+            val existing = db.bannedStringDao().getAll()
+                .firstOrNull { it.pattern.equals(item.pattern, ignoreCase = true) }
+            if (existing != null) {
+                _events.emit(VaultEvent.Message("Pattern already exists"))
+            } else {
+                db.bannedStringDao().insert(item)
+                _events.emit(VaultEvent.Message("Added cleaner string"))
+            }
         }
     }
 
@@ -486,10 +664,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     val normalized = entry.url.trim().lowercase()
                     normalized.isNotEmpty() && existingUrls.add(normalized)
                 }.map { it.copy(id = 0L) }
-
-                if (newApps.isNotEmpty()) {
-                    db.appDao().insertAll(newApps)
-                }
+                if (newApps.isNotEmpty()) db.appDao().insertAll(newApps)
 
                 val existingTagNames = db.tagDao().getAll().map { it.name.lowercase() }.toMutableSet()
                 val newTags = payload.tags.filter { existingTagNames.add(it.name.lowercase()) }
@@ -515,13 +690,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Danger zone (always triggered after explicit Cancel/Confirm dialog!) ---
     fun wipeAllData() {
         viewModelScope.launch(Dispatchers.IO) {
             db.appDao().deleteAll()
             db.tagDao().deleteAll()
             db.autoTagRuleDao().deleteAll()
             db.bannedStringDao().deleteAll()
+            db.downloadDao().deleteAll()
             _selectedAppId.value = null
             exitMultiSelect()
             _events.emit(VaultEvent.Message("All vault data wiped"))
@@ -540,4 +715,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _events.emit(VaultEvent.Message("Restored default sample library"))
         }
     }
+}
+
+private object IntentFlagsHelper {
+    fun readWriteFlags(): Int =
+        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 }

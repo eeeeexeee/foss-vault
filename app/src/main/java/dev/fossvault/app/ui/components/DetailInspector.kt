@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,8 +56,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Editorial Inspector panel used both as a persistent right split-pane on large tablets (>=840dp)
- * and inside a bottom modal sheet on phones & compact tablets.
+ * Compact Swiss Inspector layout:
+ * - Left: sleek 110dp artwork thumbnail (no giant full-width banner!)
+ * - Right: Source/Category, App Title, and ABOUT description right beside the icon!
+ * - Action buttons: side-by-side OPEN SOURCE ↗ and DOWNLOAD APK buttons!
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -67,6 +69,7 @@ fun AppDetailInspector(
     cornerRadiusDp: Int,
     settings: VaultSettings,
     onOpenUrl: (String) -> Unit,
+    onDownloadApp: (AppEntry) -> Unit,
     onCopyUrl: (String) -> Unit,
     onEdit: (AppEntry) -> Unit,
     onDelete: (AppEntry) -> Unit,
@@ -83,7 +86,6 @@ fun AppDetailInspector(
             .fillMaxSize()
             .background(c.surface)
     ) {
-        // Header strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -119,78 +121,127 @@ fun AppDetailInspector(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            AppArtworkFrame(
-                name = entry.name,
-                iconUrl = entry.iconUrl,
-                source = entry.parsedSource,
-                category = entry.category,
-                status = entry.parsedStatus,
-                aspectRatio = settings.cardAspectRatio.ratio.coerceIn(0.85f, 1.85f),
-                artworkScale = settings.artworkScale,
-                artworkStyle = settings.artworkStyle,
-                cornerRadiusDp = cornerRadiusDp,
-                showSourceBadge = true,
-                showCategoryWatermark = settings.showCategoryWatermarkOnArt,
-                showStatusBadge = true
-            )
-
-            // Title & category
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (settings.showTagIcons && categoryTag != null && categoryTag.parsedIconType != TagIconType.NONE) {
-                        TagIconBadge(tag = categoryTag, size = 10.dp)
-                    }
-                    Text(
-                        text = "${entry.parsedSource.displayName.uppercase()} / ${entry.category.uppercase()}",
-                        style = VaultType.MonoMicro,
-                        color = c.signal,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+            // Compact icon on left (~110dp) + Title & ABOUT directly beside it on right!
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(modifier = Modifier.width(108.dp)) {
+                    AppArtworkFrame(
+                        name = entry.name,
+                        iconUrl = entry.iconUrl,
+                        source = entry.parsedSource,
+                        category = "",
+                        status = entry.parsedStatus,
+                        aspectRatio = 1f,
+                        artworkScale = settings.artworkScale,
+                        artworkStyle = settings.artworkStyle,
+                        cornerRadiusDp = cornerRadiusDp,
+                        showSourceBadge = false,
+                        showCategoryWatermark = false,
+                        showStatusBadge = false,
+                        fitPaddingDp = 8
                     )
                 }
-                Text(
-                    text = entry.name,
-                    style = VaultType.Display.copy(fontSize = 24.sp, lineHeight = 28.sp),
-                    color = c.inkPrimary
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (settings.showTagIcons && categoryTag != null && categoryTag.parsedIconType != TagIconType.NONE) {
+                            TagIconBadge(tag = categoryTag, size = 9.dp)
+                        }
+                        Text(
+                            text = "${entry.parsedSource.shortCode} / ${entry.category.uppercase()}",
+                            style = VaultType.MonoMicro,
+                            color = c.signal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = entry.name,
+                        style = VaultType.Display.copy(fontSize = 20.sp, lineHeight = 23.sp),
+                        color = c.inkPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (entry.description.isNotBlank()) {
+                        Text(
+                            text = entry.description,
+                            style = VaultType.Body.copy(fontSize = 12.5.sp, lineHeight = 17.5.sp),
+                            color = c.inkSecondary
+                        )
+                    }
+                }
             }
 
-            // Primary Open CTA
-            Button(
-                onClick = { onOpenUrl(entry.url) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                shape = RoundedCornerShape(0.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = c.accent,
-                    contentColor = c.onAccent
-                )
+            // Side-by-side OPEN SOURCE ↗ and DOWNLOAD APK buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "OPEN SOURCE LINK",
-                    style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Outlined.ArrowOutward,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
+                Button(
+                    onClick = { onOpenUrl(entry.url) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = c.accent,
+                        contentColor = c.onAccent
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp)
+                ) {
+                    Text(
+                        text = "OPEN",
+                        style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowOutward,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = { onDownloadApp(entry) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(0.dp),
+                    border = BorderStroke(1.dp, c.borderStrong),
+                    contentPadding = PaddingValues(horizontal = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Download,
+                        contentDescription = null,
+                        tint = c.inkPrimary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "DOWNLOAD",
+                        style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+                        color = c.inkPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
 
-            // Structured hairline metadata grid
+            // Hairline metadata spec grid
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .border(1.dp, c.hairline, RoundedCornerShape(6.dp))
+                    .border(1.dp, c.hairline)
             ) {
                 MetaSpecRow("LICENSE", entry.license.ifBlank { "Unspecified" })
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
@@ -203,11 +254,7 @@ fun AppDetailInspector(
 
             // Status switcher
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "STATUS",
-                    style = VaultType.MonoMicro,
-                    color = c.inkTertiary
-                )
+                Text("STATUS", style = VaultType.MonoMicro, color = c.inkTertiary)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -216,17 +263,14 @@ fun AppDetailInspector(
                         val active = entry.parsedStatus == st
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
                                 .background(if (active) c.accent else c.elevated)
-                                .border(1.dp, if (active) c.accent else c.hairline, RoundedCornerShape(4.dp))
+                                .border(1.dp, if (active) c.accent else c.hairline)
                                 .clickable { onStatusChange(entry, st) }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = st.displayName.uppercase(),
-                                style = VaultType.MonoMicro.copy(
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                                ),
+                                style = VaultType.MonoMicro.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
                                 color = if (active) c.onAccent else c.inkSecondary,
                                 maxLines = 1,
                                 softWrap = false
@@ -236,35 +280,14 @@ fun AppDetailInspector(
                 }
             }
 
-            // Description
-            if (entry.description.isNotBlank()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "ABOUT",
-                        style = VaultType.MonoMicro,
-                        color = c.inkTertiary
-                    )
-                    Text(
-                        text = entry.description,
-                        style = VaultType.Body,
-                        color = c.inkPrimary
-                    )
-                }
-            }
-
             // Source URL box with copy
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "SOURCE URL",
-                    style = VaultType.MonoMicro,
-                    color = c.inkTertiary
-                )
+                Text("SOURCE URL", style = VaultType.MonoMicro, color = c.inkTertiary)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
                         .background(c.elevated)
-                        .border(1.dp, c.hairline, RoundedCornerShape(6.dp))
+                        .border(1.dp, c.hairline)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -288,14 +311,9 @@ fun AppDetailInspector(
                 }
             }
 
-            // Tags
             if (entry.tagList.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "TAGS",
-                        style = VaultType.MonoMicro,
-                        color = c.inkTertiary
-                    )
+                    Text("TAGS", style = VaultType.MonoMicro, color = c.inkTertiary)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -303,9 +321,8 @@ fun AppDetailInspector(
                         entry.tagList.forEach { tag ->
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
                                     .background(c.elevated)
-                                    .border(1.dp, c.hairline, RoundedCornerShape(4.dp))
+                                    .border(1.dp, c.hairline)
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(
@@ -321,33 +338,22 @@ fun AppDetailInspector(
                 }
             }
 
-            // Personal notes
             if (entry.notes.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "NOTES",
-                        style = VaultType.MonoMicro,
-                        color = c.inkTertiary
-                    )
+                    Text("NOTES", style = VaultType.MonoMicro, color = c.inkTertiary)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
                             .background(c.elevated)
-                            .border(1.dp, c.hairline, RoundedCornerShape(6.dp))
+                            .border(1.dp, c.hairline)
                             .padding(10.dp)
                     ) {
-                        Text(
-                            text = entry.notes,
-                            style = VaultType.Body,
-                            color = c.inkPrimary
-                        )
+                        Text(text = entry.notes, style = VaultType.Body, color = c.inkPrimary)
                     }
                 }
             }
         }
 
-        // Fixed bottom utility bar
         HorizontalDivider(color = c.hairline, thickness = 1.dp)
         Row(
             modifier = Modifier
@@ -357,41 +363,23 @@ fun AppDetailInspector(
         ) {
             OutlinedButton(
                 onClick = { onEdit(entry) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(38.dp),
-                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.weight(1f).height(40.dp),
+                shape = RoundedCornerShape(0.dp),
                 border = BorderStroke(1.dp, c.borderStrong),
                 contentPadding = PaddingValues(horizontal = 12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = null,
-                    tint = c.inkPrimary,
-                    modifier = Modifier.size(15.dp)
-                )
+                Icon(Icons.Outlined.Edit, contentDescription = null, tint = c.inkPrimary, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "EDIT",
-                    style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
-                    color = c.inkPrimary,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Text("EDIT", style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold), color = c.inkPrimary, maxLines = 1, softWrap = false)
             }
             OutlinedButton(
                 onClick = { onDelete(entry) },
-                modifier = Modifier.height(38.dp),
-                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.height(40.dp),
+                shape = RoundedCornerShape(0.dp),
                 border = BorderStroke(1.dp, c.danger.copy(alpha = 0.5f)),
                 contentPadding = PaddingValues(horizontal = 14.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "Delete",
-                    tint = c.danger,
-                    modifier = Modifier.size(16.dp)
-                )
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = c.danger, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -407,13 +395,8 @@ private fun MetaSpecRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = label,
-            style = VaultType.MonoMicro,
-            color = c.inkTertiary,
-            maxLines = 1,
-            softWrap = false
-        )
+        Text(text = label, style = VaultType.MonoMicro, color = c.inkTertiary, maxLines = 1, softWrap = false)
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
             style = VaultType.MonoMeta,
@@ -422,33 +405,5 @@ private fun MetaSpecRow(label: String, value: String) {
             softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@Composable
-fun EmptyInspectorPlaceholder() {
-    val c = VaultTheme.colors
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.surface)
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "NO SELECTION",
-                style = VaultType.MonoMicro.copy(letterSpacing = 1.6.sp),
-                color = c.inkTertiary
-            )
-            Text(
-                text = "Select any entry from the index to inspect metadata, notes, and source details.",
-                style = VaultType.Body,
-                color = c.inkSecondary
-            )
-        }
     }
 }

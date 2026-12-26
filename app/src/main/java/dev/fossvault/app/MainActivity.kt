@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +36,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,6 +49,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -54,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,13 +69,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.fossvault.app.data.model.AppEntry
-import dev.fossvault.app.data.model.AppSource
+import dev.fossvault.app.data.model.TagIconType
+import dev.fossvault.app.data.network.ReleaseAsset
 import dev.fossvault.app.ui.components.AppDetailInspector
 import dev.fossvault.app.ui.components.AppEditorDialog
 import dev.fossvault.app.ui.components.DestructiveConfirmDialog
+import dev.fossvault.app.ui.components.TagIconBadge
+import dev.fossvault.app.ui.components.categoryVectorIcon
+import dev.fossvault.app.ui.components.formatFileSize
 import dev.fossvault.app.ui.components.sourceIcon
+import dev.fossvault.app.ui.screens.DownloadsScreen
 import dev.fossvault.app.ui.screens.LibraryScreen
 import dev.fossvault.app.ui.screens.SettingsScreen
 import dev.fossvault.app.ui.screens.TagsScreen
@@ -81,6 +92,7 @@ import dev.fossvault.app.ui.state.VaultViewModel
 import dev.fossvault.app.ui.theme.FossVaultTheme
 import dev.fossvault.app.ui.theme.VaultTheme
 import dev.fossvault.app.ui.theme.VaultType
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -132,6 +144,7 @@ class MainActivity : ComponentActivity() {
 private fun FossVaultRoot(viewModel: VaultViewModel) {
     val c = VaultTheme.colors
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingSharedUrl by viewModel.pendingSharedUrl.collectAsStateWithLifecycle()
 
@@ -143,12 +156,16 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
     var showInspectorSheet by remember { mutableStateOf(false) }
     var pendingSingleDelete by remember { mutableStateOf<AppEntry?>(null) }
 
+    // Download asset resolution state
+    var resolvingDownloadApp by remember { mutableStateOf<AppEntry?>(null) }
+    var assetPickerTarget by remember { mutableStateOf<Pair<AppEntry, List<ReleaseAsset>>?>(null) }
+
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Smooth system Back handling since mobile bottom tab bar is removed
     BackHandler(enabled = currentDestination != MainDestination.LIBRARY) {
         currentDestination = when (currentDestination) {
             MainDestination.TAGS -> MainDestination.SETTINGS
+            MainDestination.DOWNLOADS -> MainDestination.LIBRARY
             MainDestination.SETTINGS -> MainDestination.LIBRARY
             MainDestination.LIBRARY -> MainDestination.LIBRARY
         }
@@ -177,11 +194,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
 
     fun openExternalUrl(rawUrl: String) {
         runCatching {
-            val normalized = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-                rawUrl
-            } else {
-                "https://$rawUrl"
-            }
+            val normalized = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl else "https://$rawUrl"
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized)))
         }
     }
@@ -192,10 +205,30 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
     }
 
     fun requestDelete(entry: AppEntry) {
-        if (state.settings.confirmBeforeDelete) {
-            pendingSingleDelete = entry
-        } else {
-            viewModel.deleteApp(entry)
+        if (state.settings.confirmBeforeDelete) pendingSingleDelete = entry else viewModel.deleteApp(entry)
+    }
+
+    fun startDownloadFlow(entry: AppEntry) {
+        showInspectorSheet = false
+        resolvingDownloadApp = entry
+        scope.launch {
+            viewModel.resolveApkAssets(entry)
+                .onSuccess { assets ->
+                    resolvingDownloadApp = null
+                    if (assets.size == 1) {
+                        viewModel.startApkDownload(entry, assets.first())
+                        currentDestination = MainDestination.DOWNLOADS
+                    } else {
+                        assetPickerTarget = entry to assets
+                    }
+                }
+                .onFailure { err ->
+                    resolvingDownloadApp = null
+                    snackbarHostState.showSnackbar(
+                        message = err.message ?: "No APK found",
+                        duration = SnackbarDuration.Long
+                    )
+                }
         }
     }
 
@@ -223,9 +256,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                         actionLabel = "UNDO",
                         duration = SnackbarDuration.Long
                     )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        viewModel.restoreApp(event.entry)
-                    }
+                    if (result == SnackbarResult.ActionPerformed) viewModel.restoreApp(event.entry)
                 }
             }
         }
@@ -259,12 +290,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                 }
             }
         ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                // Desktop / Tablet Left Sidebar (>= 780dp) with SOURCES filter list
+            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 if (useDesktopSidebar) {
                     DesktopArchiveSidebar(
                         state = state,
@@ -275,10 +301,11 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                             autoFetchEditor = false
                             showEditor = true
                         },
-                        onSelectSource = { src ->
+                        onSelectCategory = { cat ->
                             currentDestination = MainDestination.LIBRARY
-                            viewModel.setSourceFilter(src)
+                            viewModel.setCategoryFilter(cat)
                         },
+                        onOpenDownloads = { currentDestination = MainDestination.DOWNLOADS },
                         onExport = ::triggerExport,
                         onImport = ::triggerImport,
                         onOpenTags = { currentDestination = MainDestination.TAGS },
@@ -301,6 +328,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                                     autoFetchEditor = false
                                     showEditor = true
                                 },
+                                onOpenDownloads = { currentDestination = MainDestination.DOWNLOADS },
                                 onOpenSettings = { currentDestination = MainDestination.SETTINGS },
                                 onInspectApp = { entry ->
                                     viewModel.selectApp(entry.id)
@@ -318,9 +346,7 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                                 onSourceFilter = viewModel::setSourceFilter,
                                 onCategoryFilter = viewModel::setCategoryFilter,
                                 onSortChange = viewModel::setSortOption,
-                                onSetLayoutMode = { mode ->
-                                    viewModel.updateSettings { it.copy(layoutMode = mode) }
-                                },
+                                onSetLayoutMode = { mode -> viewModel.updateSettings { it.copy(layoutMode = mode) } },
                                 onEnterMultiSelect = viewModel::enterMultiSelect,
                                 onToggleSelect = viewModel::toggleSelection,
                                 onSelectAll = viewModel::selectAllFiltered,
@@ -333,15 +359,25 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                             )
                         }
 
+                        MainDestination.DOWNLOADS -> {
+                            DownloadsScreen(
+                                state = state,
+                                onBack = { currentDestination = MainDestination.LIBRARY },
+                                onInstall = { viewModel.installDownload(context, it) },
+                                onDelete = { viewModel.deleteDownload(context, it) },
+                                onSetCustomFolder = { viewModel.setCustomDownloadFolder(context, it) },
+                                onResetFolder = viewModel::resetDownloadFolderToDefault,
+                                onUpdateSettings = viewModel::updateSettings
+                            )
+                        }
+
                         MainDestination.TAGS -> {
                             TagsScreen(
                                 state = state,
                                 onBack = { currentDestination = MainDestination.SETTINGS },
                                 onSaveTag = viewModel::saveTag,
                                 onDeleteTag = viewModel::deleteTag,
-                                onToggleShowTagIcons = { v ->
-                                    viewModel.updateSettings { it.copy(showTagIcons = v) }
-                                },
+                                onToggleShowTagIcons = { v -> viewModel.updateSettings { it.copy(showTagIcons = v) } },
                                 onImportLocalIcon = viewModel::importLocalTagIcon
                             )
                         }
@@ -359,6 +395,8 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                                 onExportJson = ::triggerExport,
                                 onImportJson = ::triggerImport,
                                 onOpenTagManager = { currentDestination = MainDestination.TAGS },
+                                onSetCustomDownloadFolder = { viewModel.setCustomDownloadFolder(context, it) },
+                                onResetDownloadFolder = viewModel::resetDownloadFolderToDefault,
                                 onResetSettings = viewModel::resetSettingsToDefaults,
                                 onRestoreSamples = viewModel::restoreSampleLibrary,
                                 onWipeAllData = viewModel::wipeAllData
@@ -379,13 +417,14 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                     dragHandle = null,
                     shape = RoundedCornerShape(0.dp)
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.86f)) {
+                    Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.84f)) {
                         AppDetailInspector(
                             entry = selected,
                             categoryTag = state.tagByName[selected.category.lowercase()],
                             cornerRadiusDp = state.cornerRadiusFor(selected),
                             settings = state.settings,
                             onOpenUrl = ::openExternalUrl,
+                            onDownloadApp = ::startDownloadFlow,
                             onCopyUrl = ::copyUrl,
                             onEdit = {
                                 showInspectorSheet = false
@@ -401,6 +440,87 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                             onStatusChange = viewModel::updateAppStatus,
                             onClose = { showInspectorSheet = false }
                         )
+                    }
+                }
+            }
+        }
+
+        // Resolving APK progress dialog
+        resolvingDownloadApp?.let { app ->
+            Dialog(onDismissRequest = { resolvingDownloadApp = null }) {
+                Surface(
+                    shape = RoundedCornerShape(0.dp),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.borderStrong)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
+                        Text("Finding APK for ${app.name}...", style = VaultType.MonoMeta, color = c.inkPrimary)
+                    }
+                }
+            }
+        }
+
+        // Multiple APK variant picker
+        assetPickerTarget?.let { (entry, assets) ->
+            Dialog(onDismissRequest = { assetPickerTarget = null }) {
+                Surface(
+                    shape = RoundedCornerShape(0.dp),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.borderStrong)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "SELECT APK — ${entry.name.uppercase()}",
+                            style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
+                            color = c.inkPrimary,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                        HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                        LazyColumn(modifier = Modifier.fillMaxWidth().height(260.dp)) {
+                            items(assets) { asset ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            assetPickerTarget = null
+                                            viewModel.startApkDownload(entry, asset)
+                                            currentDestination = MainDestination.DOWNLOADS
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = asset.name,
+                                        style = VaultType.MonoMeta,
+                                        color = c.inkPrimary,
+                                        maxLines = 2,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = formatFileSize(asset.sizeBytes),
+                                        style = VaultType.MonoMicro,
+                                        color = c.inkTertiary
+                                    )
+                                }
+                                HorizontalDivider(color = c.hairline, thickness = 0.5.dp)
+                            }
+                        }
+                        HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.End) {
+                            Text(
+                                text = "CANCEL",
+                                style = VaultType.MonoMeta,
+                                color = c.inkSecondary,
+                                modifier = Modifier.clickable { assetPickerTarget = null }.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -435,7 +555,8 @@ private fun DesktopArchiveSidebar(
     state: VaultUiState,
     currentDestination: MainDestination,
     onAddEntry: () -> Unit,
-    onSelectSource: (AppSource?) -> Unit,
+    onSelectCategory: (String?) -> Unit,
+    onOpenDownloads: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onOpenTags: () -> Unit,
@@ -444,28 +565,21 @@ private fun DesktopArchiveSidebar(
 ) {
     val c = VaultTheme.colors
     Column(modifier = modifier.background(c.canvas)) {
-        // Brand block
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(modifier = Modifier.size(6.dp).background(c.signal))
-                    Text(
-                        text = "ARCHIVE INDEX",
-                        style = VaultType.MonoMicro.copy(letterSpacing = 1.2.sp),
-                        color = c.inkSecondary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
                 Text(
-                    text = "V2.4",
+                    text = "ARCHIVE INDEX",
+                    style = VaultType.MonoMicro.copy(letterSpacing = 1.2.sp),
+                    color = c.inkSecondary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = "V${dev.fossvault.app.BuildConfig.VERSION_NAME}",
                     style = VaultType.MonoMicro,
                     color = c.inkTertiary,
                     maxLines = 1,
@@ -473,11 +587,7 @@ private fun DesktopArchiveSidebar(
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = "FOSS\nVAULT",
-                style = VaultType.Wordmark,
-                color = c.inkPrimary
-            )
+            Text(text = "FOSS\nVAULT", style = VaultType.Wordmark, color = c.inkPrimary)
             Spacer(Modifier.height(12.dp))
             Text(
                 text = "Offline-first link directory for GitHub, F-Droid, and GitLab software.",
@@ -486,49 +596,50 @@ private fun DesktopArchiveSidebar(
             )
         }
 
-        // 2-column KPI grid
         if (state.settings.showStatsStrip) {
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
             Row(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 14.dp)) {
                     Text("ENTRIES", style = VaultType.MonoMicro, color = c.inkTertiary)
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = state.apps.size.toString().padStart(2, '0'),
-                        style = VaultType.MonoStat,
-                        color = c.inkPrimary
-                    )
+                    Text(state.apps.size.toString().padStart(2, '0'), style = VaultType.MonoStat, color = c.inkPrimary)
                 }
                 Box(modifier = Modifier.width(1.dp).height(64.dp).background(c.hairline))
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 14.dp)) {
                     Text("SHOWING", style = VaultType.MonoMicro, color = c.inkTertiary)
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = state.filteredApps.size.toString().padStart(2, '0'),
-                        style = VaultType.MonoStat,
-                        color = c.inkPrimary
-                    )
+                    Text(state.filteredApps.size.toString().padStart(2, '0'), style = VaultType.MonoStat, color = c.inkPrimary)
                 }
             }
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
         }
 
-        // Full-width + ADD ENTRY CTA
-        Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+        // Downloads + + ADD ENTRY side-by-side
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .size(42.dp)
+                    .background(if (currentDestination == MainDestination.DOWNLOADS) c.accent else Color.Transparent)
+                    .border(1.dp, if (state.activeDownloadCount > 0) c.signal else c.borderStrong)
+                    .clickable { onOpenDownloads() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Download,
+                    contentDescription = "Downloads",
+                    tint = if (currentDestination == MainDestination.DOWNLOADS) c.onAccent else if (state.activeDownloadCount > 0) c.signal else c.inkPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
                     .background(c.accent)
-                    .clickable { onAddEntry() }
-                    .padding(vertical = 12.dp),
+                    .clickable { onAddEntry() },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -542,54 +653,52 @@ private fun DesktopArchiveSidebar(
         }
         HorizontalDivider(color = c.hairline, thickness = 1.dp)
 
-        // Primary filter list: SOURCES (ALL, GITHUB, F-DROID, GITLAB, CODEBERG, IZZY, OTHER)
+        // Editable CATEGORIES list (GitHub, F-Droid, GitLab, Codeberg, IzzyOnDroid, + custom!)
         Text(
-            text = "SOURCES",
+            text = "CATEGORIES",
             style = VaultType.MonoMicro.copy(letterSpacing = 1.2.sp),
             color = c.inkTertiary,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)
         )
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-        ) {
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)) {
             item {
-                val active = currentDestination == MainDestination.LIBRARY && state.selectedSource == null
-                SidebarSourceRow(
+                val active = currentDestination == MainDestination.LIBRARY && state.selectedCategory == null
+                SidebarCategoryRow(
                     label = "ALL ENTRIES",
                     count = state.apps.size,
                     active = active,
-                    icon = if (state.settings.showTagIcons) sourceIcon(null) else null,
-                    onClick = { onSelectSource(null) }
+                    leadingVector = if (state.settings.showTagIcons) sourceIcon(null) else null,
+                    iconTag = null,
+                    showTagIcon = false,
+                    onClick = { onSelectCategory(null) }
                 )
             }
-            items(AppSource.entries) { src ->
-                val count = state.sourceCounts[src] ?: 0
-                val active = currentDestination == MainDestination.LIBRARY && state.selectedSource == src
-                SidebarSourceRow(
-                    label = src.displayName.uppercase(),
+            items(state.categories, key = { it.id }) { cat ->
+                val count = state.apps.count {
+                    it.category.equals(cat.name, ignoreCase = true) ||
+                        it.tagList.any { t -> t.equals(cat.name, ignoreCase = true) }
+                }
+                val active = currentDestination == MainDestination.LIBRARY &&
+                    state.selectedCategory.equals(cat.name, ignoreCase = true)
+                val hasCustomVisualIcon = cat.parsedIconType != TagIconType.NONE
+                SidebarCategoryRow(
+                    label = cat.name.uppercase(),
                     count = count,
                     active = active,
-                    icon = if (state.settings.showTagIcons) sourceIcon(src) else null,
-                    onClick = { onSelectSource(src) }
+                    leadingVector = if (state.settings.showTagIcons && !hasCustomVisualIcon) categoryVectorIcon(cat.name) else null,
+                    iconTag = cat,
+                    showTagIcon = state.settings.showTagIcons && hasCustomVisualIcon,
+                    onClick = { onSelectCategory(cat.name) }
                 )
             }
         }
 
-        // Bottom utility dock
         HorizontalDivider(color = c.hairline, thickness = 1.dp)
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SidebarUtilityButton("EXPORT JSON", onClick = onExport, modifier = Modifier.weight(1f))
                 SidebarUtilityButton("IMPORT JSON", onClick = onImport, modifier = Modifier.weight(1f))
             }
@@ -602,9 +711,9 @@ private fun DesktopArchiveSidebar(
             )
             SidebarFullRowButton(
                 left = "PREFERENCES",
-                right = "CTRL/,",
+                right = "",
                 active = currentDestination == MainDestination.SETTINGS,
-                leadingIcon = if (state.settings.showSettingsIcons) Icons.Outlined.Tune else null,
+                leadingIcon = if (state.settings.showSettingsIcons) Icons.Outlined.Settings else null,
                 onClick = onOpenPrefs
             )
         }
@@ -612,11 +721,13 @@ private fun DesktopArchiveSidebar(
 }
 
 @Composable
-private fun SidebarSourceRow(
+private fun SidebarCategoryRow(
     label: String,
     count: Int,
     active: Boolean,
-    icon: ImageVector?,
+    leadingVector: ImageVector?,
+    iconTag: dev.fossvault.app.data.model.TagEntity?,
+    showTagIcon: Boolean,
     onClick: () -> Unit
 ) {
     val c = VaultTheme.colors
@@ -634,21 +745,14 @@ private fun SidebarSourceRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f)
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (active) c.onAccent else c.inkSecondary,
-                    modifier = Modifier.size(14.dp)
-                )
+            if (leadingVector != null) {
+                Icon(leadingVector, contentDescription = null, tint = if (active) c.onAccent else c.inkSecondary, modifier = Modifier.size(14.dp))
+            } else if (showTagIcon && iconTag != null) {
+                TagIconBadge(tag = iconTag, size = 10.dp)
             }
             Text(
                 text = label,
-                style = VaultType.MonoMeta.copy(
-                    fontSize = 10.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    letterSpacing = 0.8.sp
-                ),
+                style = VaultType.MonoMeta.copy(fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, letterSpacing = 0.8.sp),
                 color = if (active) c.onAccent else c.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -674,13 +778,7 @@ private fun SidebarUtilityButton(label: String, onClick: () -> Unit, modifier: M
             .padding(vertical = 9.dp, horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = VaultType.MonoMicro.copy(fontSize = 8.8.sp, letterSpacing = 0.7.sp),
-            color = c.inkSecondary,
-            maxLines = 1,
-            softWrap = false
-        )
+        Text(label, style = VaultType.MonoMicro.copy(fontSize = 8.8.sp, letterSpacing = 0.7.sp), color = c.inkSecondary, maxLines = 1, softWrap = false)
     }
 }
 
@@ -703,35 +801,26 @@ private fun SidebarFullRowButton(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = if (active) c.onAccent else c.inkPrimary,
-                    modifier = Modifier.size(14.dp)
-                )
+                Icon(leadingIcon, contentDescription = null, tint = if (active) c.onAccent else c.inkPrimary, modifier = Modifier.size(14.dp))
             }
             Text(
                 text = left,
-                style = VaultType.MonoMicro.copy(
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    letterSpacing = 0.9.sp
-                ),
+                style = VaultType.MonoMicro.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, letterSpacing = 0.9.sp),
                 color = if (active) c.onAccent else c.inkPrimary,
                 maxLines = 1,
                 softWrap = false
             )
         }
-        Text(
-            text = right,
-            style = VaultType.MonoMicro.copy(fontSize = 8.5.sp),
-            color = if (active) c.onAccent.copy(alpha = 0.7f) else c.inkTertiary,
-            maxLines = 1,
-            softWrap = false
-        )
+        if (right.isNotBlank()) {
+            Text(
+                text = right,
+                style = VaultType.MonoMicro.copy(fontSize = 8.5.sp),
+                color = if (active) c.onAccent.copy(alpha = 0.7f) else c.inkTertiary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }

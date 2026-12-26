@@ -20,7 +20,7 @@ import dev.fossvault.app.data.model.VaultSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.vaultDataStore: DataStore<Preferences> by preferencesDataStore(name = "foss_vault_prefs_v3")
+private val Context.vaultDataStore: DataStore<Preferences> by preferencesDataStore(name = "foss_vault_prefs_v4")
 
 class SettingsRepository(private val context: Context) {
 
@@ -37,8 +37,8 @@ class SettingsRepository(private val context: Context) {
         val SHOW_STATS_STRIP = booleanPreferencesKey("show_stats_strip")
         val SHOW_SEARCH_BAR = booleanPreferencesKey("show_search_bar")
         val SHOW_TELEMETRY_BAR = booleanPreferencesKey("show_telemetry_bar")
-        val SHOW_SOURCE_BAR = booleanPreferencesKey("show_source_bar")
         val SHOW_CATEGORY_BAR = booleanPreferencesKey("show_category_bar")
+        val SHOW_SOURCE_BAR = booleanPreferencesKey("show_source_bar")
         val SHOW_CARD_INDEX = booleanPreferencesKey("show_card_index")
         val SHOW_CARD_DESC = booleanPreferencesKey("show_card_desc")
         val SHOW_CARD_TAGS = booleanPreferencesKey("show_card_tags")
@@ -57,6 +57,12 @@ class SettingsRepository(private val context: Context) {
         val BACKUP_REMINDER_ENABLED = booleanPreferencesKey("backup_reminder_enabled")
         val BACKUP_REMINDER_DAYS = intPreferencesKey("backup_reminder_days")
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
+
+        val CUSTOM_DOWNLOAD_TREE_URI = stringPreferencesKey("custom_download_tree_uri")
+        val CUSTOM_DOWNLOAD_FOLDER_LABEL = stringPreferencesKey("custom_download_folder_label")
+        val GITHUB_TOKEN = stringPreferencesKey("github_token")
+        val GITLAB_TOKEN = stringPreferencesKey("gitlab_token")
+        val CODEBERG_TOKEN = stringPreferencesKey("codeberg_token")
     }
 
     val settingsFlow: Flow<VaultSettings> = context.vaultDataStore.data.map { p -> p.toSettings() }
@@ -75,8 +81,8 @@ class SettingsRepository(private val context: Context) {
             p[Keys.SHOW_STATS_STRIP] = next.showStatsStrip
             p[Keys.SHOW_SEARCH_BAR] = next.showSearchBar
             p[Keys.SHOW_TELEMETRY_BAR] = next.showTelemetryBar
-            p[Keys.SHOW_SOURCE_BAR] = next.showSourceBar
             p[Keys.SHOW_CATEGORY_BAR] = next.showCategoryBar
+            p[Keys.SHOW_SOURCE_BAR] = next.showSourceBar
             p[Keys.SHOW_CARD_INDEX] = next.showCardIndexNumbers
             p[Keys.SHOW_CARD_DESC] = next.showCardDescriptions
             p[Keys.SHOW_CARD_TAGS] = next.showCardTags
@@ -94,14 +100,29 @@ class SettingsRepository(private val context: Context) {
             p[Keys.BACKUP_REMINDER_ENABLED] = next.backupReminderEnabled
             p[Keys.BACKUP_REMINDER_DAYS] = next.backupReminderDays.coerceIn(1, 90)
             p[Keys.LAST_BACKUP_AT] = next.lastBackupAt
+            p[Keys.CUSTOM_DOWNLOAD_TREE_URI] = next.customDownloadTreeUri
+            p[Keys.CUSTOM_DOWNLOAD_FOLDER_LABEL] = next.customDownloadFolderLabel
+            p[Keys.GITHUB_TOKEN] = next.githubToken
+            p[Keys.GITLAB_TOKEN] = next.gitlabToken
+            p[Keys.CODEBERG_TOKEN] = next.codebergToken
         }
     }
 
     suspend fun resetDefaults() {
         context.vaultDataStore.edit { p ->
             val lastBackup = p[Keys.LAST_BACKUP_AT] ?: 0L
+            val gh = p[Keys.GITHUB_TOKEN].orEmpty()
+            val gl = p[Keys.GITLAB_TOKEN].orEmpty()
+            val cb = p[Keys.CODEBERG_TOKEN].orEmpty()
+            val tree = p[Keys.CUSTOM_DOWNLOAD_TREE_URI].orEmpty()
+            val label = p[Keys.CUSTOM_DOWNLOAD_FOLDER_LABEL].orEmpty()
             p.clear()
             p[Keys.LAST_BACKUP_AT] = lastBackup
+            p[Keys.GITHUB_TOKEN] = gh
+            p[Keys.GITLAB_TOKEN] = gl
+            p[Keys.CODEBERG_TOKEN] = cb
+            p[Keys.CUSTOM_DOWNLOAD_TREE_URI] = tree
+            p[Keys.CUSTOM_DOWNLOAD_FOLDER_LABEL] = label
         }
     }
 
@@ -117,8 +138,8 @@ class SettingsRepository(private val context: Context) {
         showStatsStrip = this[Keys.SHOW_STATS_STRIP] ?: true,
         showSearchBar = this[Keys.SHOW_SEARCH_BAR] ?: true,
         showTelemetryBar = this[Keys.SHOW_TELEMETRY_BAR] ?: true,
-        showSourceBar = this[Keys.SHOW_SOURCE_BAR] ?: true,
-        showCategoryBar = this[Keys.SHOW_CATEGORY_BAR] ?: false,
+        showCategoryBar = this[Keys.SHOW_CATEGORY_BAR] ?: true,
+        showSourceBar = this[Keys.SHOW_SOURCE_BAR] ?: false,
         showCardIndexNumbers = this[Keys.SHOW_CARD_INDEX] ?: true,
         showCardDescriptions = this[Keys.SHOW_CARD_DESC] ?: true,
         showCardTags = this[Keys.SHOW_CARD_TAGS] ?: false,
@@ -135,7 +156,12 @@ class SettingsRepository(private val context: Context) {
         autoFetchOnShare = this[Keys.AUTO_FETCH_SHARE] ?: true,
         backupReminderEnabled = this[Keys.BACKUP_REMINDER_ENABLED] ?: true,
         backupReminderDays = this[Keys.BACKUP_REMINDER_DAYS] ?: 14,
-        lastBackupAt = this[Keys.LAST_BACKUP_AT] ?: 0L
+        lastBackupAt = this[Keys.LAST_BACKUP_AT] ?: 0L,
+        customDownloadTreeUri = this[Keys.CUSTOM_DOWNLOAD_TREE_URI].orEmpty(),
+        customDownloadFolderLabel = this[Keys.CUSTOM_DOWNLOAD_FOLDER_LABEL].orEmpty(),
+        githubToken = this[Keys.GITHUB_TOKEN].orEmpty(),
+        gitlabToken = this[Keys.GITLAB_TOKEN].orEmpty(),
+        codebergToken = this[Keys.CODEBERG_TOKEN].orEmpty()
     )
 
     private inline fun <reified T : Enum<T>> String?.toEnum(default: T): T {

@@ -112,6 +112,7 @@ fun AppArtworkFrame(
     showSourceBadge: Boolean,
     showCategoryWatermark: Boolean = true,
     showStatusBadge: Boolean,
+    fitPaddingDp: Int = 8,
     modifier: Modifier = Modifier
 ) {
     val c = VaultTheme.colors
@@ -129,7 +130,7 @@ fun AppArtworkFrame(
     ) {
         if (renderRealImage) {
             var showFallback by remember(iconUrl) { mutableStateOf(true) }
-            val padding = if (artworkScale == ArtworkScale.FIT) 20.dp else 0.dp
+            val padding = if (artworkScale == ArtworkScale.FIT) fitPaddingDp.dp else 0.dp
             if (showFallback) {
                 MonogramFallback(name = name)
             }
@@ -602,6 +603,45 @@ fun sourceIcon(source: AppSource?): ImageVector = when (source) {
     AppSource.CODEBERG -> Icons.Outlined.Terminal
     AppSource.IZZYONDROID -> Icons.Outlined.Inventory2
     AppSource.OTHER -> Icons.Outlined.Public
+}
+
+fun categoryVectorIcon(categoryName: String): ImageVector? {
+    val lower = categoryName.trim().lowercase()
+    return when {
+        lower.contains("github") -> Icons.Outlined.Code
+        lower.contains("f-droid") || lower.contains("fdroid") -> Icons.Outlined.Android
+        lower.contains("gitlab") -> Icons.Outlined.Hub
+        lower.contains("codeberg") -> Icons.Outlined.Terminal
+        lower.contains("izzy") -> Icons.Outlined.Inventory2
+        else -> null
+    }
+}
+
+fun shortLicense(raw: String): String {
+    val t = raw.trim()
+    if (t.isBlank()) return ""
+    val lower = t.lowercase()
+    return when {
+        lower.contains("gnu general public license v3.0 or later") || lower.contains("gpl-3.0+") -> "GPL-3.0+"
+        lower.contains("gnu general public license v3.0") || lower.contains("gpl-3.0") || lower == "gplv3" -> "GPL-3.0"
+        lower.contains("gnu general public license v2.0 or later") || lower.contains("gpl-2.0+") -> "GPL-2.0+"
+        lower.contains("gnu general public license v2.0") || lower.contains("gpl-2.0") || lower == "gplv2" -> "GPL-2.0"
+        lower.contains("gnu lesser general public license") || lower.contains("lgpl") -> "LGPL"
+        lower.contains("gnu affero") || lower.contains("agpl") -> "AGPL-3.0"
+        lower.contains("apache") -> "Apache-2.0"
+        lower.contains("mit license") || lower == "mit" -> "MIT"
+        lower.contains("mozilla") || lower.contains("mpl") -> "MPL-2.0"
+        lower.contains("bsd") -> "BSD"
+        t.length > 12 -> t.take(10).trimEnd() + "…"
+        else -> t
+    }
+}
+
+fun formatFileSize(bytes: Long): String = when {
+    bytes <= 0L -> "—"
+    bytes >= 1_048_576L -> String.format("%.1f MB", bytes / 1_048_576.0)
+    bytes >= 1_024L -> String.format("%.0f KB", bytes / 1_024.0)
+    else -> "$bytes B"
 }
 
 fun formatStarCount(stars: Int): String = when {

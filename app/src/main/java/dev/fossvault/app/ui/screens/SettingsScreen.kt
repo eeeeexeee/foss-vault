@@ -1,5 +1,8 @@
 package dev.fossvault.app.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -66,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +97,7 @@ import dev.fossvault.app.ui.components.rememberNestedScrollIsolator
 import dev.fossvault.app.ui.state.VaultUiState
 import dev.fossvault.app.ui.theme.VaultTheme
 import dev.fossvault.app.ui.theme.VaultType
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -115,6 +121,8 @@ fun SettingsScreen(
     onExportJson: () -> Unit,
     onImportJson: () -> Unit,
     onOpenTagManager: () -> Unit,
+    onSetCustomDownloadFolder: (Uri) -> Unit,
+    onResetDownloadFolder: () -> Unit,
     onResetSettings: () -> Unit,
     onRestoreSamples: () -> Unit,
     onWipeAllData: () -> Unit,
@@ -124,10 +132,19 @@ fun SettingsScreen(
     val s = state.settings
     val showIcons = s.showSettingsIcons
     val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    val scope = rememberCoroutineScope()
+    val rulesListState = rememberLazyListState()
+    val bannedListState = rememberLazyListState()
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> if (uri != null) onSetCustomDownloadFolder(uri) }
 
     var newRuleSubstr by remember { mutableStateOf("") }
     var newRuleTag by remember { mutableStateOf("") }
     var newBannedText by remember { mutableStateOf("") }
+    var ghToken by remember(s.githubToken) { mutableStateOf(s.githubToken) }
+    var glToken by remember(s.gitlabToken) { mutableStateOf(s.gitlabToken) }
+    var cbToken by remember(s.codebergToken) { mutableStateOf(s.codebergToken) }
     var pendingDanger by remember { mutableStateOf<PendingDangerAction?>(null) }
 
     fun optIcon(icon: ImageVector): ImageVector? = if (showIcons) icon else null
@@ -307,13 +324,13 @@ fun SettingsScreen(
                         onUpdateSettings { it.copy(showTagIcons = v) }
                     }, optIcon(Icons.Outlined.Source))
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Source filter strip", "Scrollable ALL, GitHub, F-Droid, GitLab chips", s.showSourceBar, { v ->
-                        onUpdateSettings { it.copy(showSourceBar = v) }
-                    }, optIcon(Icons.Outlined.Source))
-                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
-                    MatteToggleRow("Custom category bar", "Optional secondary tag strip below Sources", s.showCategoryBar, { v ->
+                    MatteToggleRow("Category / Tag filter strip", "Editable chips (GitHub, F-Droid, custom tags)", s.showCategoryBar, { v ->
                         onUpdateSettings { it.copy(showCategoryBar = v) }
                     }, optIcon(Icons.Outlined.Tag))
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    MatteToggleRow("Extra Source filter strip", "Optional secondary fixed-source strip", s.showSourceBar, { v ->
+                        onUpdateSettings { it.copy(showSourceBar = v) }
+                    }, optIcon(Icons.Outlined.Source))
                     HorizontalDivider(color = c.hairline, thickness = 1.dp)
                     MatteToggleRow("Telemetry sub-bar", "ACTIVE FILTER | RESULTS | STORAGE strip", s.showTelemetryBar, { v ->
                         onUpdateSettings { it.copy(showTelemetryBar = v) }
@@ -435,14 +452,19 @@ fun SettingsScreen(
                         )
                         Button(
                             onClick = {
+                                val target = newRuleSubstr.trim()
                                 onSaveAutoTagRule(
                                     AutoTagRule(
-                                        urlSubstring = newRuleSubstr,
-                                        assignTag = newRuleTag
+                                        urlSubstring = target,
+                                        assignTag = newRuleTag.trim()
                                     )
                                 )
                                 newRuleSubstr = ""
                                 newRuleTag = ""
+                                scope.launch {
+                                    val idx = state.autoTagRules.indexOfFirst { it.urlSubstring.equals(target, ignoreCase = true) }
+                                    rulesListState.animateScrollToItem(if (idx >= 0) idx else state.autoTagRules.size)
+                                }
                             },
                             enabled = newRuleSubstr.isNotBlank(),
                             modifier = Modifier.size(46.dp),
@@ -461,6 +483,7 @@ fun SettingsScreen(
 
                     val rulesIsolator = rememberNestedScrollIsolator()
                     LazyColumn(
+                        state = rulesListState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(196.dp)
@@ -485,6 +508,7 @@ fun SettingsScreen(
                                     Text(
                                         text = listOfNotNull(
                                             rule.assignSource.takeIf { it.isNotBlank() }?.let { "→ $it" },
+                                            rule.assignCategory.takeIf { it.isNotBlank() }?.let { "CAT: $it" },
                                             rule.assignTag.takeIf { it.isNotBlank() }?.let { "#$it" }
                                         ).joinToString("  ").ifBlank { "Match only" },
                                         style = VaultType.MonoMicro,
@@ -529,6 +553,9 @@ fun SettingsScreen(
                             onClick = {
                                 onSaveBannedString(BannedString(pattern = newBannedText))
                                 newBannedText = ""
+                                scope.launch {
+                                    bannedListState.animateScrollToItem(state.bannedStrings.size)
+                                }
                             },
                             enabled = newBannedText.isNotEmpty(),
                             modifier = Modifier.size(46.dp),
@@ -547,6 +574,7 @@ fun SettingsScreen(
 
                     val bannedIsolator = rememberNestedScrollIsolator()
                     LazyColumn(
+                        state = bannedListState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(196.dp)
@@ -605,9 +633,74 @@ fun SettingsScreen(
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
 
-            // 6. BACKUP & RESTORE
+            // 6. DOWNLOADS & SOURCE ACCESS TOKENS
             item {
-                SectionHeader("06 / BACKUP & RESTORE", optIcon(Icons.Outlined.SaveAlt))
+                SectionHeader("06 / DOWNLOADS & TOKENS", optIcon(Icons.Outlined.CloudDownload))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.surface)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = if (s.customDownloadFolderLabel.isNotBlank()) {
+                            "FOLDER: ${s.customDownloadFolderLabel}"
+                        } else {
+                            "FOLDER: DOWNLOADS/FOSSVAULT (DEFAULT)"
+                        },
+                        style = VaultType.MonoMicro,
+                        color = c.inkSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { folderPicker.launch(null) },
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            shape = RoundedCornerShape(0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
+                        ) {
+                            Text("CHOOSE FOLDER", style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
+                        }
+                        if (s.customDownloadTreeUri.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = onResetDownloadFolder,
+                                modifier = Modifier.height(42.dp),
+                                shape = RoundedCornerShape(0.dp),
+                                border = BorderStroke(1.dp, c.borderStrong)
+                            ) {
+                                Text("RESET", style = VaultType.MonoMeta, color = c.inkPrimary, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                    Text("SOURCE ACCESS TOKENS (STORED LOCALLY ONLY)", style = VaultType.MonoMicro, color = c.inkTertiary)
+                    SecretTokenField("GITHUB TOKEN", ghToken, { ghToken = it })
+                    SecretTokenField("GITLAB TOKEN", glToken, { glToken = it })
+                    SecretTokenField("CODEBERG TOKEN", cbToken, { cbToken = it })
+                    Button(
+                        onClick = {
+                            onUpdateSettings {
+                                it.copy(
+                                    githubToken = ghToken.trim(),
+                                    gitlabToken = glToken.trim(),
+                                    codebergToken = cbToken.trim()
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        shape = RoundedCornerShape(0.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
+                    ) {
+                        Text("SAVE TOKENS", style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
+                    }
+                }
+                HorizontalDivider(color = c.hairline, thickness = 1.dp)
+            }
+
+            // 7. BACKUP & RESTORE
+            item {
+                SectionHeader("07 / BACKUP & RESTORE", optIcon(Icons.Outlined.SaveAlt))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -657,9 +750,9 @@ fun SettingsScreen(
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
 
-            // 7. DANGER ZONE
+            // 8. DANGER ZONE
             item {
-                SectionHeader("07 / DANGER ZONE", optIcon(Icons.Outlined.WarningAmber))
+                SectionHeader("08 / DANGER ZONE", optIcon(Icons.Outlined.WarningAmber))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

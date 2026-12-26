@@ -269,7 +269,9 @@ class MetadataFetcher {
                     if (it.startsWith("http")) resolvedIcon = it
                 }
                 Regex("License:\\s*<a[^>]*>([^<]+)</a>", RegexOption.IGNORE_CASE)
-                    .find(html)?.groupValues?.getOrNull(1)?.let { license = stripHtml(it) }
+                    .find(html)?.groupValues?.getOrNull(1)?.let {
+                        license = dev.fossvault.app.ui.components.shortLicense(stripHtml(it))
+                    }
             }
         }
 

@@ -9,6 +9,7 @@ import androidx.room.Update
 import dev.fossvault.app.data.model.AppEntry
 import dev.fossvault.app.data.model.AutoTagRule
 import dev.fossvault.app.data.model.BannedString
+import dev.fossvault.app.data.model.DownloadedFile
 import dev.fossvault.app.data.model.TagEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -53,10 +54,10 @@ interface AppDao {
 
 @Dao
 interface TagDao {
-    @Query("SELECT * FROM tags ORDER BY isCategory DESC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM tags ORDER BY isCategory DESC, id ASC")
     fun observeAll(): Flow<List<TagEntity>>
 
-    @Query("SELECT * FROM tags ORDER BY isCategory DESC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM tags ORDER BY isCategory DESC, id ASC")
     suspend fun getAll(): List<TagEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -120,5 +121,26 @@ interface BannedStringDao {
     suspend fun delete(item: BannedString)
 
     @Query("DELETE FROM banned_strings")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM downloads ORDER BY downloadedAt DESC")
+    fun observeAll(): Flow<List<DownloadedFile>>
+
+    @Query("SELECT * FROM downloads ORDER BY downloadedAt DESC")
+    suspend fun getAll(): List<DownloadedFile>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: DownloadedFile): Long
+
+    @Update
+    suspend fun update(item: DownloadedFile)
+
+    @Delete
+    suspend fun delete(item: DownloadedFile)
+
+    @Query("DELETE FROM downloads")
     suspend fun deleteAll()
 }

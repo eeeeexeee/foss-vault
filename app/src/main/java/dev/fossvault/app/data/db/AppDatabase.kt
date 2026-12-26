@@ -4,10 +4,13 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.fossvault.app.data.SeedData
 import dev.fossvault.app.data.model.AppEntry
 import dev.fossvault.app.data.model.AutoTagRule
 import dev.fossvault.app.data.model.BannedString
+import dev.fossvault.app.data.model.DownloadedFile
 import dev.fossvault.app.data.model.TagEntity
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,9 +20,10 @@ import kotlinx.coroutines.sync.withLock
         AppEntry::class,
         TagEntity::class,
         AutoTagRule::class,
-        BannedString::class
+        BannedString::class,
+        DownloadedFile::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,13 +31,37 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun autoTagRuleDao(): AutoTagRuleDao
     abstract fun bannedStringDao(): BannedStringDao
+    abstract fun downloadDao(): DownloadDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        // Prevents concurrent double-seeding races between app startup and DB creation.
         private val seedMutex = Mutex()
+
+        // Non-destructive migration preserving all user apps, tags, rules & cleaner lists!
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `downloads` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `appName` TEXT NOT NULL,
+                        `fileName` TEXT NOT NULL,
+                        `version` TEXT NOT NULL,
+                        `sourceUrl` TEXT NOT NULL,
+                        `downloadUrl` TEXT NOT NULL,
+                        `localUri` TEXT NOT NULL,
+                        `fileSizeBytes` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `progress` INTEGER NOT NULL,
+                        `errorMessage` TEXT NOT NULL,
+                        `downloadedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -42,21 +70,38 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "foss_vault.db"
                 )
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }
             }
         }
 
-        /**
-         * Seeds default entries only once (guarded by Mutex) and removes any duplicate
-         * tags / rules / banned strings left behind by earlier unguarded concurrent seeding.
-         */
         suspend fun seedIfEmpty(database: AppDatabase) = seedMutex.withLock {
-            // 1. Seed tables individually when completely empty
-            if (database.tagDao().getAll().isEmpty()) {
+            val existingTags = database.tagDao().getAll()
+            if (existingTags.isEmpty()) {
                 database.tagDao().insertAll(SeedData.defaultTags)
+            } else {
+                // Smoothly swap untouched old default categories (Media/Navigation/Privacy/System/Utility)
+                // to the new source-named editable categories (GitHub/F-Droid/GitLab/Codeberg/IzzyOnDroid)
+                val existingNamesLower = existingTags.map { it.name.trim().lowercase() }.toSet()
+                val allOldUntouched = existingNamesLower.isNotEmpty() &&
+                    existingNamesLower.all { it in SeedData.oldDefaultCategoryNames }
+                if (allOldUntouched) {
+                    database.tagDao().deleteAll()
+                    database.tagDao().insertAll(SeedData.defaultTags)
+                    val apps = database.appDao().getAll()
+                    val remapped = apps.map { app ->
+                        if (app.category.trim().lowercase() in SeedData.oldDefaultCategoryNames) {
+                            app.copy(category = app.parsedSource.displayName)
+                        } else {
+                            app
+                        }
+                    }
+                    if (remapped.isNotEmpty()) database.appDao().updateAll(remapped)
+                }
             }
+
             if (database.appDao().getAll().isEmpty()) {
                 database.appDao().insertAll(SeedData.defaultApps)
             }
@@ -67,30 +112,24 @@ abstract class AppDatabase : RoomDatabase() {
                 database.bannedStringDao().insertAll(SeedData.defaultBannedStrings)
             }
 
-            // 2. Clean up any pre-existing duplicates safely without touching user data
-            val allTags = database.tagDao().getAll()
+            // Deduplicate any duplicates safely
             val seenTagNames = mutableSetOf<String>()
-            allTags.forEach { tag ->
-                val key = tag.name.trim().lowercase()
-                if (!seenTagNames.add(key)) {
+            database.tagDao().getAll().forEach { tag ->
+                if (!seenTagNames.add(tag.name.trim().lowercase())) {
                     database.tagDao().delete(tag)
                 }
             }
 
-            val allRules = database.autoTagRuleDao().getAll()
             val seenRules = mutableSetOf<String>()
-            allRules.forEach { rule ->
-                val key = rule.urlSubstring.trim().lowercase()
-                if (!seenRules.add(key)) {
+            database.autoTagRuleDao().getAll().forEach { rule ->
+                if (!seenRules.add(rule.urlSubstring.trim().lowercase())) {
                     database.autoTagRuleDao().delete(rule)
                 }
             }
 
-            val allBanned = database.bannedStringDao().getAll()
             val seenBanned = mutableSetOf<String>()
-            allBanned.forEach { item ->
-                val key = item.pattern.lowercase()
-                if (!seenBanned.add(key)) {
+            database.bannedStringDao().getAll().forEach { item ->
+                if (!seenBanned.add(item.pattern.lowercase())) {
                     database.bannedStringDao().delete(item)
                 }
             }

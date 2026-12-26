@@ -49,6 +49,13 @@ enum class AppStatus(val displayName: String) {
 }
 
 @Serializable
+enum class DownloadStatus {
+    DOWNLOADING,
+    COMPLETED,
+    FAILED
+}
+
+@Serializable
 enum class TagIconType {
     NONE,
     COLOR,
@@ -99,6 +106,9 @@ enum class ArtworkScale(val label: String) {
     CROP("Crop")
 }
 
+/**
+ * Distinct column counts on BOTH phones (<600dp) and tablets (600-839dp / >=840dp).
+ */
 @Serializable
 enum class CardDensity(
     val label: String,
@@ -107,9 +117,9 @@ enum class CardDensity(
     val largeTabletColumns: Int,
     val cardGapDp: Int
 ) {
-    COMPACT("Compact", 2, 2, 3, 18),
-    REGULAR("Regular", 1, 2, 3, 24),
-    SPACIOUS("Spacious", 1, 2, 2, 30)
+    COMPACT("Compact", 3, 3, 4, 12),
+    REGULAR("Regular", 2, 2, 3, 20),
+    SPACIOUS("Spacious", 1, 1, 2, 28)
 }
 
 @Serializable
@@ -137,7 +147,7 @@ data class AppEntry(
     val iconUrl: String = "",
     val description: String = "",
     val source: String = AppSource.OTHER.name,
-    val category: String = "Utility",
+    val category: String = "GitHub",
     val tags: String = "",
     val license: String = "",
     val stars: Int = 0,
@@ -155,9 +165,6 @@ data class AppEntry(
             .filter { it.isNotEmpty() }
             .distinct()
 
-    /**
-     * Compact archive path shown in the card footer (e.g. `RikkaApps/Shizuku` or `packages/net.osmand.plus`).
-     */
     val repoSlug: String
         get() {
             val cleaned = url
@@ -182,13 +189,13 @@ data class TagEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val colorHex: Long = 0xFF8A8A8A,
-    val iconType: String = TagIconType.NONE.name,
+    val iconType: String = TagIconType.COLOR.name,
     val iconValue: String = "",
     val cornerRadiusOverride: Int = -1,
     val isCategory: Boolean = true
 ) {
     val parsedIconType: TagIconType
-        get() = TagIconType.entries.firstOrNull { it.name == iconType } ?: TagIconType.NONE
+        get() = TagIconType.entries.firstOrNull { it.name == iconType } ?: TagIconType.COLOR
 }
 
 @Serializable
@@ -211,8 +218,28 @@ data class BannedString(
 )
 
 @Serializable
+@Entity(tableName = "downloads")
+data class DownloadedFile(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val appName: String,
+    val fileName: String,
+    val version: String = "",
+    val sourceUrl: String = "",
+    val downloadUrl: String = "",
+    val localUri: String = "",
+    val fileSizeBytes: Long = 0L,
+    val status: String = DownloadStatus.DOWNLOADING.name,
+    val progress: Int = 0,
+    val errorMessage: String = "",
+    val downloadedAt: Long = System.currentTimeMillis()
+) {
+    val parsedStatus: DownloadStatus
+        get() = DownloadStatus.entries.firstOrNull { it.name == status } ?: DownloadStatus.COMPLETED
+}
+
+@Serializable
 data class BackupPayload(
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = 3,
     val exportedAt: Long = System.currentTimeMillis(),
     val apps: List<AppEntry> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
@@ -233,8 +260,8 @@ data class VaultSettings(
     val showStatsStrip: Boolean = true,
     val showSearchBar: Boolean = true,
     val showTelemetryBar: Boolean = true,
-    val showSourceBar: Boolean = true,
-    val showCategoryBar: Boolean = false,
+    val showCategoryBar: Boolean = true,
+    val showSourceBar: Boolean = false,
     val showCardIndexNumbers: Boolean = true,
     val showCardDescriptions: Boolean = true,
     val showCardTags: Boolean = false,
@@ -252,5 +279,11 @@ data class VaultSettings(
     val autoFetchOnShare: Boolean = true,
     val backupReminderEnabled: Boolean = true,
     val backupReminderDays: Int = 14,
-    val lastBackupAt: Long = 0L
+    val lastBackupAt: Long = 0L,
+    // Downloads & optional source access tokens (stored strictly locally in DataStore)
+    val customDownloadTreeUri: String = "",
+    val customDownloadFolderLabel: String = "",
+    val githubToken: String = "",
+    val gitlabToken: String = "",
+    val codebergToken: String = ""
 )
