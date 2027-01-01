@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -68,3 +71,14 @@ jobs:
           name: foss-vault-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: v2.5.${{ github.run_number }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "foss-vault-${VERSION_TAG}.apk"
+          gh release create "$VERSION_TAG" "foss-vault-${VERSION_TAG}.apk" \
+            --title "FOSS Vault ${VERSION_TAG}" \
+            --generate-notes
