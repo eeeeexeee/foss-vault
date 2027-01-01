@@ -85,6 +85,7 @@ import dev.fossvault.app.ui.screens.DownloadsScreen
 import dev.fossvault.app.ui.screens.LibraryScreen
 import dev.fossvault.app.ui.screens.SettingsScreen
 import dev.fossvault.app.ui.screens.TagsScreen
+import dev.fossvault.app.ui.state.ImportMode
 import dev.fossvault.app.ui.state.MainDestination
 import dev.fossvault.app.ui.state.VaultEvent
 import dev.fossvault.app.ui.state.VaultUiState
@@ -123,6 +124,11 @@ class MainActivity : ComponentActivity() {
                 FossVaultRoot(viewModel = viewModel)
             }
         }
+
+        // Defer DB seeding & Firebase init until after the first frame paints (zero cold-start stall)
+        window.decorView.post {
+            (application as FossVaultApp).startBackgroundInitAfterFirstFrame()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -147,6 +153,8 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
     val scope = rememberCoroutineScope()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingSharedUrl by viewModel.pendingSharedUrl.collectAsStateWithLifecycle()
+    val pendingImportUri by viewModel.pendingImportUri.collectAsStateWithLifecycle()
+    val exportDateFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
 
     var currentDestination by remember { mutableStateOf(MainDestination.LIBRARY) }
     var editorTarget by remember { mutableStateOf<AppEntry?>(null) }
@@ -180,11 +188,11 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.importJsonFromUri(context, uri)
+        if (uri != null) viewModel.onImportFilePicked(context, uri)
     }
 
     fun triggerExport() {
-        val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val stamp = exportDateFmt.format(Date())
         exportLauncher.launch("foss-vault-backup-$stamp.json")
     }
 
@@ -392,6 +400,9 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
                                 onSaveBannedString = viewModel::saveBannedString,
                                 onDeleteBannedString = viewModel::deleteBannedString,
                                 onCleanExistingLibrary = viewModel::cleanExistingLibrary,
+                                onSignInCloud = viewModel::signInToCloud,
+                                onSignOutCloud = viewModel::signOutFromCloud,
+                                onSyncCloudNow = viewModel::syncCloudNow,
                                 onExportJson = ::triggerExport,
                                 onImportJson = ::triggerImport,
                                 onOpenTagManager = { currentDestination = MainDestination.TAGS },
@@ -541,11 +552,92 @@ private fun FossVaultRoot(viewModel: VaultViewModel) {
         pendingSingleDelete?.let { entry ->
             DestructiveConfirmDialog(
                 title = "Remove ${entry.name}?",
-                message = "This entry will be permanently removed from your local library.",
+                message = "This entry will be removed from your library (synced as a tombstone with Undo support).",
                 confirmLabel = "Remove",
                 onDismiss = { pendingSingleDelete = null },
                 onConfirm = { viewModel.deleteApp(entry) }
             )
+        }
+
+        pendingImportUri?.let { uri ->
+            Dialog(onDismissRequest = { viewModel.cancelPendingImport() }) {
+                Surface(
+                    shape = RoundedCornerShape(0.dp),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.borderStrong)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "IMPORT JSON — CLOUD SYNC ACTIVE",
+                            style = VaultType.MonoMicro.copy(letterSpacing = 1.2.sp),
+                            color = c.signal
+                        )
+                        Text(
+                            text = "How should this backup sync with your other devices?",
+                            style = VaultType.Headline,
+                            color = c.inkPrimary
+                        )
+                        Text(
+                            text = "Merge adds or updates imported apps without deleting existing cloud items. Replace All marks current items deleted (tombstones) and pushes the imported backup as newer.",
+                            style = VaultType.Body.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
+                            color = c.inkSecondary
+                        )
+                        HorizontalDivider(color = c.hairline, thickness = 1.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .background(c.accent)
+                                .clickable { viewModel.importJsonFromUri(context, uri, ImportMode.MERGE) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "MERGE",
+                                style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
+                                color = c.onAccent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .border(1.dp, c.danger.copy(alpha = 0.7f))
+                                .clickable { viewModel.importJsonFromUri(context, uri, ImportMode.REPLACE_ALL) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "REPLACE ALL",
+                                style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
+                                color = c.danger,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Text(
+                                text = "CANCEL",
+                                style = VaultType.MonoMeta,
+                                color = c.inkSecondary,
+                                modifier = Modifier
+                                    .clickable { viewModel.cancelPendingImport() }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

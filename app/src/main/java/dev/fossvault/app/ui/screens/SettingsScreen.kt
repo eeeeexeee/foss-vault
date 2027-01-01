@@ -28,9 +28,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.Add
@@ -39,16 +41,19 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
@@ -59,9 +64,11 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Source
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,9 +91,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -97,6 +107,7 @@ import dev.fossvault.app.data.model.AutoTagRule
 import dev.fossvault.app.data.model.BannedString
 import dev.fossvault.app.data.model.CardAspectRatio
 import dev.fossvault.app.data.model.CardDensity
+import dev.fossvault.app.data.model.CloudSyncStatus
 import dev.fossvault.app.data.model.LayoutMode
 import dev.fossvault.app.data.model.ThemeMode
 import dev.fossvault.app.data.model.VaultSettings
@@ -130,6 +141,9 @@ fun SettingsScreen(
     onSaveBannedString: (BannedString) -> Unit,
     onDeleteBannedString: (BannedString) -> Unit,
     onCleanExistingLibrary: () -> Unit,
+    onSignInCloud: (String, String) -> Unit,
+    onSignOutCloud: () -> Unit,
+    onSyncCloudNow: () -> Unit,
     onExportJson: () -> Unit,
     onImportJson: () -> Unit,
     onOpenTagManager: () -> Unit,
@@ -775,9 +789,230 @@ fun SettingsScreen(
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
 
-            // 7. BACKUP & RESTORE
+            // 7. CLOUD SYNC (Firebase Auth Email/Password ONLY + Firestore offline-first)
             item {
-                SectionHeader("07 / BACKUP & RESTORE", optIcon(Icons.Outlined.SaveAlt))
+                val cloud = state.cloudSync
+                var emailInput by remember { mutableStateOf("") }
+                var passwordInput by remember { mutableStateOf("") }
+                var passwordVisible by remember { mutableStateOf(false) }
+
+                val statusColor = when (cloud.status) {
+                    CloudSyncStatus.SYNCED -> c.signal
+                    CloudSyncStatus.SYNCING, CloudSyncStatus.OFFLINE_QUEUED -> c.warning
+                    CloudSyncStatus.ERROR -> c.danger
+                    CloudSyncStatus.SIGNED_OUT -> c.inkTertiary
+                }
+
+                SectionHeader("07 / CLOUD SYNC", optIcon(Icons.Outlined.Cloud))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.surface)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "STATUS",
+                            style = VaultType.MonoMicro,
+                            color = c.inkTertiary
+                        )
+                        Row(
+                            modifier = Modifier
+                                .border(1.dp, statusColor.copy(alpha = 0.65f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(statusColor)
+                            )
+                            Text(
+                                text = cloud.status.label.uppercase(),
+                                style = VaultType.MonoMicro.copy(fontWeight = FontWeight.Bold),
+                                color = statusColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    if (!cloud.isConfigured) {
+                        Text(
+                            text = "Firebase config is not bundled in this build. FOSS Vault remains 100% functional offline.",
+                            style = VaultType.Body.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                            color = c.inkSecondary
+                        )
+                    } else if (!cloud.isSignedIn) {
+                        Text(
+                            text = "Sign in with your existing Firebase account to sync across devices. App stays 100% functional offline when signed out.",
+                            style = VaultType.Body.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                            color = c.inkSecondary
+                        )
+                        LabeledControl("EMAIL", optIcon(Icons.Outlined.Email)) {
+                            VaultSharpInput(
+                                value = emailInput,
+                                onValueChange = { emailInput = it },
+                                placeholder = "you@example.com",
+                                heightDp = 44,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        LabeledControl("PASSWORD", optIcon(Icons.Outlined.Lock)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .background(c.elevated)
+                                    .border(1.dp, c.hairline)
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (passwordInput.isEmpty()) {
+                                        Text(
+                                            text = "Password",
+                                            style = VaultType.MonoMeta.copy(fontSize = 11.5.sp),
+                                            color = c.inkTertiary
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = passwordInput,
+                                        onValueChange = { passwordInput = it },
+                                        singleLine = true,
+                                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                        textStyle = VaultType.MonoMeta.copy(fontSize = 11.5.sp, color = c.inkPrimary),
+                                        cursorBrush = SolidColor(c.accent),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { passwordVisible = !passwordVisible },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = "Toggle password visibility",
+                                        tint = c.inkSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (cloud.errorMessage.isNotBlank()) {
+                            Text(
+                                text = cloud.errorMessage,
+                                style = VaultType.MonoMicro,
+                                color = c.danger
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                onSignInCloud(emailInput.trim(), passwordInput)
+                                passwordInput = ""
+                            },
+                            enabled = emailInput.isNotBlank() && passwordInput.isNotBlank() && cloud.status != CloudSyncStatus.SYNCING,
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            shape = RoundedCornerShape(0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.accent,
+                                contentColor = c.onAccent,
+                                disabledContainerColor = c.elevated,
+                                disabledContentColor = c.inkTertiary
+                            )
+                        ) {
+                            Text(
+                                text = if (cloud.status == CloudSyncStatus.SYNCING) "SIGNING IN…" else "SIGN IN",
+                                style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Text(
+                            text = "NAMESPACE: /users/{uid}/fossvault_items · NO SIGN-UP",
+                            style = VaultType.MonoMicro.copy(fontSize = 8.5.sp),
+                            color = c.inkTertiary
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(c.elevated)
+                                .border(1.dp, c.hairline)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = cloud.userEmail.ifBlank { "Signed-in account" },
+                                style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold),
+                                color = c.inkPrimary
+                            )
+                            Text(
+                                text = if (cloud.lastSyncedAt > 0L) {
+                                    "LAST SYNC: ${dateFmt.format(Date(cloud.lastSyncedAt))}"
+                                } else {
+                                    "LAST SYNC: PENDING"
+                                },
+                                style = VaultType.MonoMicro,
+                                color = c.inkTertiary
+                            )
+                            Text(
+                                text = "PATH: /users/{uid}/fossvault_items",
+                                style = VaultType.MonoMicro.copy(fontSize = 8.5.sp),
+                                color = c.inkTertiary
+                            )
+                        }
+                        if (cloud.errorMessage.isNotBlank()) {
+                            Text(
+                                text = cloud.errorMessage,
+                                style = VaultType.MonoMicro,
+                                color = c.danger
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = onSyncCloudNow,
+                                enabled = cloud.status != CloudSyncStatus.SYNCING,
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = RoundedCornerShape(0.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
+                            ) {
+                                if (showIcons) {
+                                    Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text("SYNC NOW", style = VaultType.MonoMeta.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = onSignOutCloud,
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = RoundedCornerShape(0.dp),
+                                border = BorderStroke(1.dp, c.borderStrong)
+                            ) {
+                                if (showIcons) {
+                                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = c.inkPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text("SIGN OUT", style = VaultType.MonoMeta, color = c.inkPrimary, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = c.hairline, thickness = 1.dp)
+            }
+
+            // 8. BACKUP & RESTORE
+            item {
+                SectionHeader("08 / BACKUP & RESTORE", optIcon(Icons.Outlined.SaveAlt))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -827,9 +1062,9 @@ fun SettingsScreen(
                 HorizontalDivider(color = c.hairline, thickness = 1.dp)
             }
 
-            // 8. DANGER ZONE
+            // 9. DANGER ZONE
             item {
-                SectionHeader("08 / DANGER ZONE", optIcon(Icons.Outlined.WarningAmber))
+                SectionHeader("09 / DANGER ZONE", optIcon(Icons.Outlined.WarningAmber))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

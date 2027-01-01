@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,24 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
 }
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun resolveConfig(key: String): String {
+    val fromEnv = System.getenv(key)?.trim().orEmpty()
+    if (fromEnv.isNotEmpty()) return fromEnv
+    val fromProp = (project.findProperty(key) as? String)?.trim().orEmpty()
+    if (fromProp.isNotEmpty()) return fromProp
+    return localProps.getProperty(key)?.trim().orEmpty()
+}
+
+fun escapeBuildConfig(value: String): String =
+    "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 android {
     namespace = "dev.fossvault.app"
@@ -19,6 +39,14 @@ android {
         targetSdk = 35
         versionCode = ciVersionCode
         versionName = ciVersionName
+
+        // Cloud Sync Firebase config injected via env vars / GitHub Secrets / local.properties (never hardcoded in source)
+        buildConfigField("String", "FIREBASE_PROJECT_ID", escapeBuildConfig(resolveConfig("FIREBASE_PROJECT_ID")))
+        buildConfigField("String", "FIREBASE_API_KEY", escapeBuildConfig(resolveConfig("FIREBASE_API_KEY")))
+        buildConfigField("String", "FIREBASE_AUTH_DOMAIN", escapeBuildConfig(resolveConfig("FIREBASE_AUTH_DOMAIN")))
+        buildConfigField("String", "FIREBASE_STORAGE_BUCKET", escapeBuildConfig(resolveConfig("FIREBASE_STORAGE_BUCKET")))
+        buildConfigField("String", "FIREBASE_MESSAGING_SENDER_ID", escapeBuildConfig(resolveConfig("FIREBASE_MESSAGING_SENDER_ID")))
+        buildConfigField("String", "FIREBASE_APP_ID", escapeBuildConfig(resolveConfig("FIREBASE_APP_ID")))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -105,7 +133,13 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
-    // Image loading
+    // Firebase Auth & Firestore (initialized programmatically via BuildConfig; offline persistence enabled)
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+
+    // Image loading (with local disk & memory caching configured in FossVaultApp)
     implementation("io.coil-kt:coil-compose:2.7.0")
 }

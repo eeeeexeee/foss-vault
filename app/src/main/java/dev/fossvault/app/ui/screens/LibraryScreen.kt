@@ -1,6 +1,11 @@
 package dev.fossvault.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -432,8 +437,12 @@ fun LibraryScreen(
             HorizontalDivider(color = c.hairline, thickness = 1.dp)
         }
 
-        // Multi-select contextual bulk bar — scrollable actions + pinned Cancel X so NOTHING ever cuts off!
-        AnimatedVisibility(visible = state.isMultiSelectMode) {
+        // Multi-select contextual bulk bar — GPU-composited fade+slide, pinned Cancel so NOTHING cuts off!
+        AnimatedVisibility(
+            visible = state.isMultiSelectMode,
+            enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 2 },
+            exit = fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 2 }
+        ) {
             Column {
                 Row(
                     modifier = Modifier
@@ -649,7 +658,7 @@ fun LibraryScreen(
                 }
                 itemsIndexed(
                     items = chunkedRows,
-                    key = { rowIdx, rowItems -> "row_${rowIdx}_${rowItems.joinToString("_") { it.id.toString() }}" }
+                    key = { _, rowItems -> "row_${rowItems.joinToString("_") { it.syncId }}" }
                 ) { rowIdx, rowItems ->
                     Row(
                         modifier = Modifier
@@ -690,7 +699,7 @@ fun LibraryScreen(
                     Spacer(Modifier.height(24.dp))
                 }
             } else {
-                itemsIndexed(items = state.filteredApps, key = { _, e -> "idx_${e.id}" }) { idx, entry ->
+                itemsIndexed(items = state.filteredApps, key = { _, e -> "idx_${e.syncId}" }) { idx, entry ->
                     AppIndexRow(
                         indexNumber = idx + 1,
                         entry = entry,

@@ -55,6 +55,14 @@ enum class DownloadStatus {
     FAILED
 }
 
+enum class CloudSyncStatus(val label: String) {
+    SIGNED_OUT("Signed out"),
+    SYNCING("Syncing…"),
+    SYNCED("Synced"),
+    OFFLINE_QUEUED("Offline — queued"),
+    ERROR("Sync error")
+}
+
 @Serializable
 enum class TagIconType {
     NONE,
@@ -142,6 +150,7 @@ enum class SortOption(val label: String) {
 @Entity(tableName = "apps")
 data class AppEntry(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val syncId: String = java.util.UUID.randomUUID().toString(),
     val name: String,
     val url: String,
     val iconUrl: String = "",
@@ -156,7 +165,8 @@ data class AppEntry(
     val status: String = AppStatus.SAVED.name,
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deleted: Boolean = false
 ) {
     val parsedSource: AppSource get() = AppSource.fromNameSafe(source)
     val parsedStatus: AppStatus get() = AppStatus.fromNameSafe(status)

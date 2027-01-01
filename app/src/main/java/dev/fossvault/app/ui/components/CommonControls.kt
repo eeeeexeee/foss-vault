@@ -159,15 +159,21 @@ fun AppArtworkFrame(
                     .fillMaxSize()
                     .padding(padding)
             }
+            val context = LocalContext.current
+            val targetPx = if (maxIconSizeDp in 1..60) 192 else 320
+            val imageRequest = remember(context, iconUrl, targetPx) {
+                ImageRequest.Builder(context)
+                    .data(iconUrl)
+                    .size(targetPx)
+                    .crossfade(false)
+                    .build()
+            }
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(iconUrl)
-                        .crossfade(true)
-                        .build(),
+                    model = imageRequest,
                     contentDescription = "$name icon",
                     contentScale = contentScale,
                     onSuccess = { showFallback = false },

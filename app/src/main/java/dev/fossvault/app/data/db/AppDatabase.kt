@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.withLock
         BannedString::class,
         DownloadedFile::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -69,6 +69,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `apps` ADD COLUMN `syncId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `apps` ADD COLUMN `deleted` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -76,7 +83,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "foss_vault.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }
@@ -108,8 +115,19 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
-            if (database.appDao().getAll().isEmpty()) {
+            val allExistingApps = database.appDao().getAllIncludingDeleted()
+            if (allExistingApps.isEmpty()) {
                 database.appDao().insertAll(SeedData.defaultApps)
+            } else {
+                // Ensure every pre-migration row has a stable cross-device syncId
+                val missingSync = allExistingApps.filter { it.syncId.isBlank() }
+                if (missingSync.isNotEmpty()) {
+                    database.appDao().updateAll(
+                        missingSync.map { app ->
+                            app.copy(syncId = stableSyncIdForUrl(app.url, app.id))
+                        }
+                    )
+                }
             }
             if (database.autoTagRuleDao().getAll().isEmpty()) {
                 database.autoTagRuleDao().insertAll(SeedData.defaultAutoTagRules)
@@ -138,6 +156,15 @@ abstract class AppDatabase : RoomDatabase() {
                 if (!seenBanned.add(item.pattern.lowercase())) {
                     database.bannedStringDao().delete(item)
                 }
+            }
+        }
+
+        fun stableSyncIdForUrl(url: String, fallbackId: Long = 0L): String {
+            val normalized = url.trim().lowercase().trimEnd('/')
+            return if (normalized.isNotEmpty()) {
+                java.util.UUID.nameUUIDFromBytes(normalized.toByteArray(Charsets.UTF_8)).toString()
+            } else {
+                java.util.UUID.nameUUIDFromBytes("foss_item_$fallbackId".toByteArray(Charsets.UTF_8)).toString()
             }
         }
     }

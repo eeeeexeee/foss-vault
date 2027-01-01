@@ -15,14 +15,20 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AppDao {
-    @Query("SELECT * FROM apps ORDER BY createdAt DESC")
+    @Query("SELECT * FROM apps WHERE deleted = 0 ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<AppEntry>>
 
-    @Query("SELECT * FROM apps ORDER BY createdAt DESC")
+    @Query("SELECT * FROM apps WHERE deleted = 0 ORDER BY createdAt DESC")
     suspend fun getAll(): List<AppEntry>
+
+    @Query("SELECT * FROM apps ORDER BY createdAt DESC")
+    suspend fun getAllIncludingDeleted(): List<AppEntry>
 
     @Query("SELECT * FROM apps WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): AppEntry?
+
+    @Query("SELECT * FROM apps WHERE syncId = :syncId LIMIT 1")
+    suspend fun getBySyncId(syncId: String): AppEntry?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: AppEntry): Long
@@ -38,6 +44,18 @@ interface AppDao {
 
     @Delete
     suspend fun delete(entry: AppEntry)
+
+    @Query("UPDATE apps SET deleted = 1, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun softDeleteById(id: Long, updatedAt: Long)
+
+    @Query("UPDATE apps SET deleted = 1, updatedAt = :updatedAt WHERE id IN (:ids)")
+    suspend fun softDeleteByIds(ids: List<Long>, updatedAt: Long)
+
+    @Query("UPDATE apps SET deleted = 0, updatedAt = :updatedAt WHERE syncId = :syncId")
+    suspend fun restoreBySyncId(syncId: String, updatedAt: Long)
+
+    @Query("UPDATE apps SET deleted = 1, updatedAt = :updatedAt WHERE deleted = 0")
+    suspend fun softDeleteAllActive(updatedAt: Long)
 
     @Query("DELETE FROM apps WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)

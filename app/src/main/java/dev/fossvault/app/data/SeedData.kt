@@ -25,6 +25,7 @@ object SeedData {
             val base = System.currentTimeMillis() - 80_000L
             return listOf(
                 AppEntry(
+                    syncId = dev.fossvault.app.data.db.AppDatabase.stableSyncIdForUrl("https://github.com/RikkaApps/Shizuku"),
                     name = "Shizuku",
                     url = "https://github.com/RikkaApps/Shizuku",
                     iconUrl = "",
@@ -40,6 +41,7 @@ object SeedData {
                     updatedAt = base + 8_000L
                 ),
                 AppEntry(
+                    syncId = dev.fossvault.app.data.db.AppDatabase.stableSyncIdForUrl("https://github.com/samolego/Canta"),
                     name = "Canta",
                     url = "https://github.com/samolego/Canta",
                     iconUrl = "",
@@ -55,6 +57,7 @@ object SeedData {
                     updatedAt = base + 7_000L
                 ),
                 AppEntry(
+                    syncId = dev.fossvault.app.data.db.AppDatabase.stableSyncIdForUrl("https://github.com/AhmetCanArslan/ShizuWall"),
                     name = "ShizuWall",
                     url = "https://github.com/AhmetCanArslan/ShizuWall",
                     iconUrl = "",
@@ -70,6 +73,7 @@ object SeedData {
                     updatedAt = base + 6_000L
                 ),
                 AppEntry(
+                    syncId = dev.fossvault.app.data.db.AppDatabase.stableSyncIdForUrl("https://f-droid.org/packages/net.osmand.plus/"),
                     name = "OsmAnd~",
                     url = "https://f-droid.org/packages/net.osmand.plus/",
                     iconUrl = "",
@@ -85,6 +89,7 @@ object SeedData {
                     updatedAt = base + 5_000L
                 ),
                 AppEntry(
+                    syncId = dev.fossvault.app.data.db.AppDatabase.stableSyncIdForUrl("https://github.com/Helium314/HeliBoard"),
                     name = "HeliBoard",
                     url = "https://github.com/Helium314/HeliBoard",
                     iconUrl = "",
@@ -100,6 +105,7 @@ object SeedData {
                     updatedAt = base + 4_000L
                 ),
                 AppEntry(
+                    syncId = dev.fossvault.app.data.db.AppDatabase.stableSyncIdForUrl("https://github.com/localsend/localsend"),
                     name = "LocalSend",
                     url = "https://github.com/localsend/localsend",
                     iconUrl = "",
@@ -115,6 +121,7 @@ object SeedData {
                     updatedAt = base + 3_000L
                 ),
                 AppEntry(
+                    syncId = dev.fossvault.app.data.db.AppDatabase.stableSyncIdForUrl("https://github.com/ImranR98/Obtainium"),
                     name = "Obtainium",
                     url = "https://github.com/ImranR98/Obtainium",
                     iconUrl = "",
@@ -130,6 +137,7 @@ object SeedData {
                     updatedAt = base + 2_000L
                 ),
                 AppEntry(
+                    syncId = dev.fossvault.app.data.db.AppDatabase.stableSyncIdForUrl("https://github.com/JunkFood02/Seal"),
                     name = "Seal",
                     url = "https://github.com/JunkFood02/Seal",
                     iconUrl = "",

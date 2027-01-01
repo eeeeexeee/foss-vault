@@ -164,6 +164,42 @@ class SettingsRepository(private val context: Context) {
         codebergToken = this[Keys.CODEBERG_TOKEN].orEmpty()
     )
 
+    suspend fun hasCompletedInitialCloudSync(uid: String): Boolean {
+        val key = booleanPreferencesKey("has_initial_cloud_sync_$uid")
+        var result = false
+        context.vaultDataStore.edit { p -> result = p[key] ?: false }
+        return result
+    }
+
+    suspend fun markInitialCloudSyncComplete(uid: String) {
+        val key = booleanPreferencesKey("has_initial_cloud_sync_$uid")
+        context.vaultDataStore.edit { p -> p[key] = true }
+    }
+
+    suspend fun getLastCloudSyncAt(uid: String): Long {
+        val key = longPreferencesKey("last_cloud_sync_at_$uid")
+        var result = 0L
+        context.vaultDataStore.edit { p -> result = p[key] ?: 0L }
+        return result
+    }
+
+    suspend fun setLastCloudSyncAt(uid: String, epochMs: Long) {
+        val key = longPreferencesKey("last_cloud_sync_at_$uid")
+        context.vaultDataStore.edit { p -> p[key] = epochMs }
+    }
+
+    suspend fun getConfigUpdatedAt(): Long {
+        val key = longPreferencesKey("cloud_config_updated_at")
+        var result = 0L
+        context.vaultDataStore.edit { p -> result = p[key] ?: 0L }
+        return result
+    }
+
+    suspend fun setConfigUpdatedAt(epochMs: Long) {
+        val key = longPreferencesKey("cloud_config_updated_at")
+        context.vaultDataStore.edit { p -> p[key] = epochMs }
+    }
+
     private inline fun <reified T : Enum<T>> String?.toEnum(default: T): T {
         if (this == null) return default
         return enumValues<T>().firstOrNull { it.name == this } ?: default

@@ -23,7 +23,9 @@ import dev.fossvault.app.data.model.ThemeMode
 import dev.fossvault.app.data.model.VaultSettings
 import dev.fossvault.app.data.network.FetchedMetadata
 import dev.fossvault.app.data.network.ReleaseAsset
+import dev.fossvault.app.data.sync.CloudSyncState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,6 +33,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +45,11 @@ import java.util.UUID
 sealed class VaultEvent {
     data class Message(val text: String, val isError: Boolean = false) : VaultEvent()
     data class UndoDelete(val entry: AppEntry) : VaultEvent()
+}
+
+enum class ImportMode {
+    MERGE,
+    REPLACE_ALL
 }
 
 enum class MainDestination(val label: String) {
@@ -57,6 +67,7 @@ data class VaultUiState(
     val bannedStrings: List<BannedString> = emptyList(),
     val downloads: List<DownloadedFile> = emptyList(),
     val settings: VaultSettings = VaultSettings(),
+    val cloudSync: CloudSyncState = CloudSyncState(),
     val sourceCounts: Map<AppSource, Int> = emptyMap(),
     val searchQuery: String = "",
     val selectedSource: AppSource? = null,
@@ -87,14 +98,18 @@ data class VaultUiState(
     }
 }
 
+@OptIn(FlowPreview::class)
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as FossVaultApp
     private val db = app.database
     private val prefs = app.settingsRepository
     private val fetcher = app.metadataFetcher
     private val downloader = app.appDownloader
+    private val sync = app.cloudSyncManager
 
+    // Raw query updates instantaneously for smooth typing; debounced query drives list filtering (140ms)
     private val _searchQuery = MutableStateFlow("")
+    private val debouncedSearchQuery = _searchQuery.debounce(140L).distinctUntilChanged()
     private val _selectedSource = MutableStateFlow<AppSource?>(null)
     private val _selectedCategory = MutableStateFlow<String?>(null)
     private val _selectedStatusFilter = MutableStateFlow<AppStatus?>(null)
@@ -105,11 +120,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingSharedUrl = MutableStateFlow<String?>(null)
     val pendingSharedUrl: StateFlow<String?> = _pendingSharedUrl.asStateFlow()
 
+    // Pending JSON import URI shown in Merge / Replace All modal when signed in
+    private val _pendingImportUri = MutableStateFlow<Uri?>(null)
+    val pendingImportUri: StateFlow<Uri?> = _pendingImportUri.asStateFlow()
+
     private val _events = MutableSharedFlow<VaultEvent>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
 
     private val filterFlow = combine(
-        _searchQuery,
+        debouncedSearchQuery,
         _selectedSource,
         _selectedCategory,
         _selectedStatusFilter,
@@ -126,36 +145,40 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         SelectionState(appId, multi, ids)
     }
 
-    val uiState: StateFlow<VaultUiState> = combine(
+    private val dataFlow = combine(
         db.appDao().observeAll(),
         db.tagDao().observeAll(),
         db.autoTagRuleDao().observeAll(),
         db.bannedStringDao().observeAll(),
-        db.downloadDao().observeAll(),
+        db.downloadDao().observeAll()
+    ) { apps, tags, rules, banned, downloads ->
+        LocalDataSnapshot(apps, tags, rules, banned, downloads)
+    }
+
+    val uiState: StateFlow<VaultUiState> = combine(
+        dataFlow,
         prefs.settingsFlow,
+        sync.state,
         filterFlow,
-        selectionFlow
+        selectionFlow,
+        _searchQuery
     ) { args ->
-        @Suppress("UNCHECKED_CAST")
-        val apps = args[0] as List<AppEntry>
-        @Suppress("UNCHECKED_CAST")
-        val tags = args[1] as List<TagEntity>
-        @Suppress("UNCHECKED_CAST")
-        val rules = args[2] as List<AutoTagRule>
-        @Suppress("UNCHECKED_CAST")
-        val banned = args[3] as List<BannedString>
-        @Suppress("UNCHECKED_CAST")
-        val downloads = args[4] as List<DownloadedFile>
-        val settings = args[5] as VaultSettings
-        val filter = args[6] as FilterState
-        val selection = args[7] as SelectionState
+        val data = args[0] as LocalDataSnapshot
+        val settings = args[1] as VaultSettings
+        val cloudSync = args[2] as CloudSyncState
+        val filter = args[3] as FilterState
+        val selection = args[4] as SelectionState
+        val rawSearch = args[5] as String
+
+        // Defensive tombstone filter (SQL already filters deleted = 0)
+        val activeApps = data.apps.filter { !it.deleted }
 
         val sourceCounts = AppSource.entries.associateWith { src ->
-            apps.count { it.parsedSource == src }
+            activeApps.count { it.parsedSource == src }
         }
 
         val query = filter.query.trim().lowercase()
-        val filtered = apps.filter { entry ->
+        val filtered = activeApps.filter { entry ->
             val matchesSource = filter.source == null || entry.parsedSource == filter.source
             val matchesCategory = filter.category == null ||
                 entry.category.equals(filter.category, ignoreCase = true) ||
@@ -180,38 +203,45 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val validSelectedId = selection.appId?.takeIf { id -> apps.any { it.id == id } }
+        val validSelectedId = selection.appId?.takeIf { id -> activeApps.any { it.id == id } }
         val isBackupDue = settings.backupReminderEnabled &&
-            apps.isNotEmpty() &&
+            activeApps.isNotEmpty() &&
             (System.currentTimeMillis() - settings.lastBackupAt) > settings.backupReminderDays * 86_400_000L
 
-        val uniqueTags = tags.distinctBy { it.name.trim().lowercase() }
-        val uniqueRules = rules.distinctBy { it.urlSubstring.trim().lowercase() }
-        val uniqueBanned = banned.distinctBy { it.pattern.lowercase() }
-
         VaultUiState(
-            apps = apps,
+            apps = activeApps,
             filteredApps = filtered,
-            tags = uniqueTags,
-            autoTagRules = uniqueRules,
-            bannedStrings = uniqueBanned,
-            downloads = downloads,
+            tags = data.tags.distinctBy { it.name.trim().lowercase() },
+            autoTagRules = data.rules.distinctBy { it.urlSubstring.trim().lowercase() },
+            bannedStrings = data.banned.distinctBy { it.pattern.lowercase() },
+            downloads = data.downloads,
             settings = settings,
+            cloudSync = cloudSync,
             sourceCounts = sourceCounts,
-            searchQuery = filter.query,
+            searchQuery = rawSearch,
             selectedSource = filter.source,
             selectedCategory = filter.category,
             selectedStatusFilter = filter.status,
             sortOption = filter.sort,
             selectedAppId = validSelectedId,
             isMultiSelectMode = selection.multiSelect,
-            selectedIds = selection.selectedIds.filter { id -> apps.any { it.id == id } }.toSet(),
+            selectedIds = selection.selectedIds.filter { id -> activeApps.any { it.id == id } }.toSet(),
             isBackupDue = isBackupDue
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = VaultUiState()
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = VaultUiState()
+        )
+
+    private data class LocalDataSnapshot(
+        val apps: List<AppEntry>,
+        val tags: List<TagEntity>,
+        val rules: List<AutoTagRule>,
+        val banned: List<BannedString>,
+        val downloads: List<DownloadedFile>
     )
 
     private data class FilterState(
@@ -228,6 +258,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val selectedIds: Set<Long>
     )
 
+    // --- Cloud Sync Actions ---
+    fun signInToCloud(email: String, password: String) {
+        viewModelScope.launch {
+            sync.signIn(email, password)
+                .onSuccess { _events.emit(VaultEvent.Message("Signed in & syncing")) }
+                .onFailure { err -> _events.emit(VaultEvent.Message(err.message ?: "Sign-in failed", isError = true)) }
+        }
+    }
+
+    fun signOutFromCloud() {
+        sync.signOut()
+        viewModelScope.launch { _events.emit(VaultEvent.Message("Signed out — offline mode active")) }
+    }
+
+    fun syncCloudNow() {
+        sync.triggerSyncNow()
+    }
+
     // --- Filters & selection ---
     fun setSearchQuery(q: String) { _searchQuery.value = q }
     fun setSourceFilter(source: AppSource?) { _selectedSource.value = source }
@@ -238,21 +286,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enterMultiSelect(initialId: Long? = null) {
         _isMultiSelectMode.value = true
-        if (initialId != null) {
-            _selectedIds.value = _selectedIds.value + initialId
-        }
+        if (initialId != null) _selectedIds.value = _selectedIds.value + initialId
     }
 
-    /**
-     * Automatically exits selection mode whenever the user deselects the last item.
-     */
     fun toggleSelection(id: Long) {
         val current = _selectedIds.value
         val next = if (id in current) current - id else current + id
         _selectedIds.value = next
-        if (next.isEmpty()) {
-            _isMultiSelectMode.value = false
-        }
+        if (next.isEmpty()) _isMultiSelectMode.value = false
     }
 
     fun selectAllFiltered() {
@@ -276,11 +317,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _pendingSharedUrl.value = extracted
     }
 
-    fun consumePendingSharedUrl() {
-        _pendingSharedUrl.value = null
-    }
+    fun consumePendingSharedUrl() { _pendingSharedUrl.value = null }
 
-    // --- App CRUD ---
+    // --- App CRUD (Optimistic local Room write + async Firestore push) ---
     suspend fun fetchMetadata(url: String): Result<FetchedMetadata> {
         val state = uiState.value
         return fetcher.fetch(url, state.autoTagRules, state.bannedStrings)
@@ -288,6 +327,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveApp(entry: AppEntry) {
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
             val cleanedName = LibraryAutomation.cleanTitle(entry.name, uiState.value.bannedStrings)
             val ruleMatch = LibraryAutomation.evaluateRules(entry.url, uiState.value.autoTagRules)
             val mergedTags = (entry.tagList.map { it.lowercase() } + ruleMatch.addedTags)
@@ -298,51 +338,70 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 entry.category
             }
+            val stableSyncId = entry.syncId.ifBlank { AppDatabase.stableSyncIdForUrl(entry.url, entry.id) }
             val finalEntry = entry.copy(
+                syncId = stableSyncId,
                 name = cleanedName,
                 category = finalCategory,
                 tags = mergedTags,
-                updatedAt = System.currentTimeMillis()
+                updatedAt = now,
+                deleted = false
             )
-            if (entry.id == 0L) {
+            val savedEntry = if (entry.id == 0L) {
                 val id = db.appDao().insert(finalEntry)
                 _selectedAppId.value = id
                 _events.emit(VaultEvent.Message("Saved ${finalEntry.name}"))
+                finalEntry.copy(id = id)
             } else {
                 db.appDao().update(finalEntry)
                 _events.emit(VaultEvent.Message("Updated ${finalEntry.name}"))
+                finalEntry
             }
+            sync.pushItemAsync(savedEntry)
         }
     }
 
     fun updateAppStatus(entry: AppEntry, status: AppStatus) {
         viewModelScope.launch {
-            db.appDao().update(entry.copy(status = status.name, updatedAt = System.currentTimeMillis()))
+            val updated = entry.copy(status = status.name, updatedAt = System.currentTimeMillis())
+            db.appDao().update(updated)
+            sync.pushItemAsync(updated)
             _events.emit(VaultEvent.Message("Marked ${entry.name} as ${status.displayName}"))
         }
     }
 
+    // Tombstone soft delete (never hard-deletes synced docs!)
     fun deleteApp(entry: AppEntry) {
         viewModelScope.launch {
-            db.appDao().delete(entry)
+            val now = System.currentTimeMillis()
+            val tombstone = entry.copy(deleted = true, updatedAt = now)
+            db.appDao().softDeleteById(entry.id, now)
+            sync.pushItemAsync(tombstone)
             if (_selectedAppId.value == entry.id) _selectedAppId.value = null
-            _events.emit(VaultEvent.UndoDelete(entry))
+            _events.emit(VaultEvent.UndoDelete(tombstone))
         }
     }
 
+    // Undo delete: sets deleted = false and updates updatedAt = now
     fun restoreApp(entry: AppEntry) {
         viewModelScope.launch {
-            db.appDao().insert(entry)
-            _events.emit(VaultEvent.Message("Restored ${entry.name}"))
+            val now = System.currentTimeMillis()
+            val restored = entry.copy(deleted = false, updatedAt = now)
+            db.appDao().restoreBySyncId(restored.syncId, now)
+            sync.pushItemAsync(restored)
+            _events.emit(VaultEvent.Message("Restored ${restored.name}"))
         }
     }
 
-    // --- Bulk actions ---
+    // --- Bulk actions (with tombstone propagation) ---
     fun bulkDeleteSelected() {
         val ids = _selectedIds.value.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            db.appDao().deleteByIds(ids)
+            val now = System.currentTimeMillis()
+            val tombstones = uiState.value.apps.filter { it.id in ids }.map { it.copy(deleted = true, updatedAt = now) }
+            db.appDao().softDeleteByIds(ids, now)
+            sync.pushItemsAsync(tombstones)
             if (_selectedAppId.value in ids) _selectedAppId.value = null
             exitMultiSelect()
             _events.emit(VaultEvent.Message("Removed ${ids.size} apps"))
@@ -353,7 +412,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val ids = _selectedIds.value.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            db.appDao().updateStatusForIds(ids, status.name, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            val updated = uiState.value.apps.filter { it.id in ids }.map { it.copy(status = status.name, updatedAt = now) }
+            db.appDao().updateStatusForIds(ids, status.name, now)
+            sync.pushItemsAsync(updated)
             exitMultiSelect()
             _events.emit(VaultEvent.Message("Updated ${ids.size} apps to ${status.displayName}"))
         }
@@ -363,7 +425,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val ids = _selectedIds.value.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            db.appDao().updateCategoryForIds(ids, category, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            val updated = uiState.value.apps.filter { it.id in ids }.map { it.copy(category = category, updatedAt = now) }
+            db.appDao().updateCategoryForIds(ids, category, now)
+            sync.pushItemsAsync(updated)
             exitMultiSelect()
             _events.emit(VaultEvent.Message("Moved ${ids.size} apps to $category"))
         }
@@ -375,7 +440,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val bestSize = assets.firstOrNull { it.sizeBytes > 0L }?.sizeBytes ?: 0L
             if (bestSize > 0L && entry.apkSizeBytes != bestSize) {
                 viewModelScope.launch {
-                    db.appDao().update(entry.copy(apkSizeBytes = bestSize, updatedAt = System.currentTimeMillis()))
+                    val updated = entry.copy(apkSizeBytes = bestSize, updatedAt = System.currentTimeMillis())
+                    db.appDao().update(updated)
+                    sync.pushItemAsync(updated)
                 }
             }
         }
@@ -435,7 +502,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
                 if (totalBytes > 0L && entry.apkSizeBytes != totalBytes) {
-                    db.appDao().update(entry.copy(apkSizeBytes = totalBytes, updatedAt = System.currentTimeMillis()))
+                    val updated = entry.copy(apkSizeBytes = totalBytes, updatedAt = System.currentTimeMillis())
+                    db.appDao().update(updated)
+                    sync.pushItemAsync(updated)
                 }
                 _events.emit(VaultEvent.Message("Downloaded ${entry.name}"))
             }.onFailure { err ->
@@ -477,18 +546,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun setCustomDownloadFolder(context: Context, treeUri: Uri) {
         viewModelScope.launch {
             runCatching {
-                val flags = IntentFlagsHelper.readWriteFlags()
-                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
             }
             val label = runCatching {
                 DocumentsContract.getTreeDocumentId(treeUri).substringAfterLast(':').ifBlank { "Custom Folder" }
             }.getOrDefault("Custom Folder")
-            prefs.update {
-                it.copy(
-                    customDownloadTreeUri = treeUri.toString(),
-                    customDownloadFolderLabel = label
-                )
-            }
+            prefs.update { it.copy(customDownloadTreeUri = treeUri.toString(), customDownloadFolderLabel = label) }
             _events.emit(VaultEvent.Message("Download folder set to $label"))
         }
     }
@@ -502,25 +569,32 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Settings ---
     fun updateSettings(transform: (VaultSettings) -> VaultSettings) {
-        viewModelScope.launch { prefs.update(transform) }
+        viewModelScope.launch {
+            var updatedSnapshot: VaultSettings? = null
+            prefs.update { cur ->
+                val next = transform(cur)
+                updatedSnapshot = next
+                next
+            }
+            updatedSnapshot?.let { sync.pushConfigAsync(it) }
+        }
     }
 
     fun cycleTheme() {
-        viewModelScope.launch {
-            prefs.update { current ->
-                val next = when (current.themeMode) {
-                    ThemeMode.DARK -> ThemeMode.LIGHT
-                    ThemeMode.LIGHT -> ThemeMode.SYSTEM
-                    ThemeMode.SYSTEM -> ThemeMode.DARK
-                }
-                current.copy(themeMode = next)
+        updateSettings { current ->
+            val next = when (current.themeMode) {
+                ThemeMode.DARK -> ThemeMode.LIGHT
+                ThemeMode.LIGHT -> ThemeMode.SYSTEM
+                ThemeMode.SYSTEM -> ThemeMode.DARK
             }
+            current.copy(themeMode = next)
         }
     }
 
     fun resetSettingsToDefaults() {
         viewModelScope.launch {
             prefs.resetDefaults()
+            sync.pushConfigAsync(VaultSettings())
             _events.emit(VaultEvent.Message("Appearance & QoL settings reset"))
         }
     }
@@ -535,6 +609,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 db.tagDao().insert(tag)
             }
+            sync.pushConfigAsync()
             _events.emit(VaultEvent.Message("Saved ${tag.name}"))
         }
     }
@@ -545,6 +620,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 _selectedCategory.value = null
             }
             db.tagDao().delete(tag)
+            sync.pushConfigAsync()
             _events.emit(VaultEvent.Message("Removed tag ${tag.name}"))
         }
     }
@@ -584,6 +660,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         assignCategory = inferredCategory
                     )
                 )
+                sync.pushConfigAsync()
                 _events.emit(VaultEvent.Message("Updated rule for $cleanSub"))
                 return@launch
             }
@@ -613,12 +690,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 _events.emit(VaultEvent.Message("Added rule for $cleanSub"))
             }
+            sync.pushConfigAsync()
         }
     }
 
     fun deleteAutoTagRule(rule: AutoTagRule) {
         viewModelScope.launch {
             db.autoTagRuleDao().delete(rule)
+            sync.pushConfigAsync()
             _events.emit(VaultEvent.Message("Deleted rule for ${rule.urlSubstring}"))
         }
     }
@@ -628,6 +707,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             if (item.pattern.isEmpty()) return@launch
             if (item.id != 0L) {
                 db.bannedStringDao().update(item)
+                sync.pushConfigAsync()
                 _events.emit(VaultEvent.Message("Updated cleaner string"))
                 return@launch
             }
@@ -637,6 +717,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 _events.emit(VaultEvent.Message("Pattern already exists"))
             } else {
                 db.bannedStringDao().insert(item)
+                sync.pushConfigAsync()
                 _events.emit(VaultEvent.Message("Added cleaner string"))
             }
         }
@@ -645,6 +726,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteBannedString(item: BannedString) {
         viewModelScope.launch {
             db.bannedStringDao().delete(item)
+            sync.pushConfigAsync()
             _events.emit(VaultEvent.Message("Deleted cleaner string"))
         }
     }
@@ -657,6 +739,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val changed = LibraryAutomation.cleanLibrary(apps, rules, banned)
             if (changed.isNotEmpty()) {
                 db.appDao().updateAll(changed)
+                sync.pushItemsAsync(changed)
                 _events.emit(VaultEvent.Message("Cleaned ${changed.size} ${if (changed.size == 1) "entry" else "entries"}"))
             } else {
                 _events.emit(VaultEvent.Message("Library is already clean"))
@@ -664,12 +747,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Backup & Restore ---
+    // --- Backup & Restore (tombstone-aware Merge / Replace All) ---
     fun exportJsonToUri(context: Context, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                val activeApps = db.appDao().getAll() // strictly excludes deleted = 1 tombstones
                 val json = BackupManager.serialize(
-                    apps = db.appDao().getAll(),
+                    apps = activeApps,
                     tags = db.tagDao().getAll(),
                     rules = db.autoTagRuleDao().getAll(),
                     bannedStrings = db.bannedStringDao().getAll()
@@ -686,39 +770,120 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importJsonFromUri(context: Context, uri: Uri) {
+    fun onImportFilePicked(context: Context, uri: Uri) {
+        if (uiState.value.cloudSync.isSignedIn) {
+            // Prompt user to choose Merge vs Replace All when signed in!
+            _pendingImportUri.value = uri
+        } else {
+            importJsonFromUri(context, uri, ImportMode.MERGE)
+        }
+    }
+
+    fun cancelPendingImport() {
+        _pendingImportUri.value = null
+    }
+
+    fun importJsonFromUri(context: Context, uri: Uri, mode: ImportMode) {
+        _pendingImportUri.value = null
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                     ?: error("Could not read file")
                 val payload = BackupManager.deserialize(raw).getOrThrow()
+                val now = System.currentTimeMillis()
+                val toSync = mutableListOf<AppEntry>()
 
-                val existingApps = db.appDao().getAll()
-                val existingUrls = existingApps.map { it.url.trim().lowercase() }.toMutableSet()
-                val newApps = payload.apps.filter { entry ->
-                    val normalized = entry.url.trim().lowercase()
-                    normalized.isNotEmpty() && existingUrls.add(normalized)
-                }.map { it.copy(id = 0L) }
-                if (newApps.isNotEmpty()) db.appDao().insertAll(newApps)
+                if (mode == ImportMode.REPLACE_ALL) {
+                    // Mark all current active items deleted = true with fresh updatedAt
+                    val activeNow = db.appDao().getAll()
+                    val tombstones = activeNow.map { it.copy(deleted = true, updatedAt = now) }
+                    db.appDao().softDeleteAllActive(now)
+                    toSync.addAll(tombstones)
 
-                val existingTagNames = db.tagDao().getAll().map { it.name.lowercase() }.toMutableSet()
-                val newTags = payload.tags.filter { existingTagNames.add(it.name.lowercase()) }
-                    .map { it.copy(id = 0L) }
-                if (newTags.isNotEmpty()) db.tagDao().insertAll(newTags)
+                    // Write imported active items with newer updatedAt = now + 1
+                    val importedAt = now + 1L
+                    val incoming = payload.apps.filter { !it.deleted }.map { entry ->
+                        val syncId = entry.syncId.ifBlank { AppDatabase.stableSyncIdForUrl(entry.url) }
+                        val existing = db.appDao().getBySyncId(syncId)
+                        entry.copy(
+                            id = existing?.id ?: 0L,
+                            syncId = syncId,
+                            deleted = false,
+                            updatedAt = importedAt
+                        )
+                    }
+                    incoming.forEach { item ->
+                        if (item.id == 0L) db.appDao().insert(item) else db.appDao().update(item)
+                    }
+                    toSync.addAll(incoming)
+                    sync.pushItemsAsync(toSync)
 
-                val existingRuleKeys = db.autoTagRuleDao().getAll().map { it.urlSubstring.lowercase() }.toMutableSet()
-                val newRules = payload.autoTagRules.filter { existingRuleKeys.add(it.urlSubstring.lowercase()) }
-                    .map { it.copy(id = 0L) }
-                if (newRules.isNotEmpty()) db.autoTagRuleDao().insertAll(newRules)
+                    if (payload.tags.isNotEmpty()) {
+                        db.tagDao().deleteAll()
+                        db.tagDao().insertAll(payload.tags.map { it.copy(id = 0L) })
+                    }
+                    if (payload.autoTagRules.isNotEmpty()) {
+                        db.autoTagRuleDao().deleteAll()
+                        db.autoTagRuleDao().insertAll(payload.autoTagRules.map { it.copy(id = 0L) })
+                    }
+                    if (payload.bannedStrings.isNotEmpty()) {
+                        db.bannedStringDao().deleteAll()
+                        db.bannedStringDao().insertAll(payload.bannedStrings.map { it.copy(id = 0L) })
+                    }
+                    sync.pushConfigAsync()
+                    incoming.size
+                } else {
+                    // MERGE: upsert imported items with fresh updatedAt without deleting unrelated cloud items
+                    val existingAll = db.appDao().getAllIncludingDeleted()
+                    val existingBySyncId = existingAll.associateBy { it.syncId }.toMutableMap()
+                    val existingByUrl = existingAll.associateBy { it.url.trim().lowercase() }.toMutableMap()
+                    var count = 0
 
-                val existingPatterns = db.bannedStringDao().getAll().map { it.pattern.lowercase() }.toMutableSet()
-                val newBanned = payload.bannedStrings.filter { existingPatterns.add(it.pattern.lowercase()) }
-                    .map { it.copy(id = 0L) }
-                if (newBanned.isNotEmpty()) db.bannedStringDao().insertAll(newBanned)
+                    for (entry in payload.apps.filter { !it.deleted }) {
+                        val normUrl = entry.url.trim().lowercase()
+                        if (normUrl.isEmpty()) continue
+                        val targetSyncId = entry.syncId.ifBlank { AppDatabase.stableSyncIdForUrl(entry.url) }
+                        val existing = existingBySyncId[targetSyncId] ?: existingByUrl[normUrl]
+                        val upserted = entry.copy(
+                            id = existing?.id ?: 0L,
+                            syncId = existing?.syncId?.ifBlank { targetSyncId } ?: targetSyncId,
+                            deleted = false,
+                            updatedAt = now
+                        )
+                        if (existing == null) {
+                            val newId = db.appDao().insert(upserted)
+                            val saved = upserted.copy(id = newId)
+                            existingBySyncId[saved.syncId] = saved
+                            existingByUrl[normUrl] = saved
+                            toSync.add(saved)
+                        } else {
+                            db.appDao().update(upserted)
+                            toSync.add(upserted)
+                        }
+                        count++
+                    }
 
-                newApps.size
+                    val existingTagNames = db.tagDao().getAll().map { it.name.lowercase() }.toMutableSet()
+                    val newTags = payload.tags.filter { existingTagNames.add(it.name.lowercase()) }.map { it.copy(id = 0L) }
+                    if (newTags.isNotEmpty()) db.tagDao().insertAll(newTags)
+
+                    val existingRuleKeys = db.autoTagRuleDao().getAll().map { it.urlSubstring.lowercase() }.toMutableSet()
+                    val newRules = payload.autoTagRules.filter { existingRuleKeys.add(it.urlSubstring.lowercase()) }.map { it.copy(id = 0L) }
+                    if (newRules.isNotEmpty()) db.autoTagRuleDao().insertAll(newRules)
+
+                    val existingPatterns = db.bannedStringDao().getAll().map { it.pattern.lowercase() }.toMutableSet()
+                    val newBanned = payload.bannedStrings.filter { existingPatterns.add(it.pattern.lowercase()) }.map { it.copy(id = 0L) }
+                    if (newBanned.isNotEmpty()) db.bannedStringDao().insertAll(newBanned)
+
+                    sync.pushItemsAsync(toSync)
+                    if (newTags.isNotEmpty() || newRules.isNotEmpty() || newBanned.isNotEmpty()) {
+                        sync.pushConfigAsync()
+                    }
+                    count
+                }
             }.onSuccess { count ->
-                _events.emit(VaultEvent.Message("Imported $count new ${if (count == 1) "app" else "apps"}"))
+                val verb = if (mode == ImportMode.REPLACE_ALL) "Replaced library with" else "Merged"
+                _events.emit(VaultEvent.Message("$verb $count ${if (count == 1) "app" else "apps"}"))
             }.onFailure { err ->
                 _events.emit(VaultEvent.Message("Import failed: ${err.message}", isError = true))
             }
@@ -727,11 +892,19 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun wipeAllData() {
         viewModelScope.launch(Dispatchers.IO) {
-            db.appDao().deleteAll()
+            val now = System.currentTimeMillis()
+            if (uiState.value.cloudSync.isSignedIn) {
+                val tombstones = db.appDao().getAll().map { it.copy(deleted = true, updatedAt = now) }
+                db.appDao().softDeleteAllActive(now)
+                sync.pushItemsAsync(tombstones)
+            } else {
+                db.appDao().deleteAll()
+            }
             db.tagDao().deleteAll()
             db.autoTagRuleDao().deleteAll()
             db.bannedStringDao().deleteAll()
             db.downloadDao().deleteAll()
+            sync.pushConfigAsync()
             _selectedAppId.value = null
             exitMultiSelect()
             _events.emit(VaultEvent.Message("All vault data wiped"))
@@ -740,20 +913,25 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restoreSampleLibrary() {
         viewModelScope.launch(Dispatchers.IO) {
-            db.appDao().deleteAll()
+            val now = System.currentTimeMillis()
+            if (uiState.value.cloudSync.isSignedIn) {
+                val tombstones = db.appDao().getAll().map { it.copy(deleted = true, updatedAt = now) }
+                db.appDao().softDeleteAllActive(now)
+                sync.pushItemsAsync(tombstones)
+            } else {
+                db.appDao().deleteAll()
+            }
             db.tagDao().deleteAll()
             db.autoTagRuleDao().deleteAll()
             db.bannedStringDao().deleteAll()
             AppDatabase.seedIfEmpty(db)
+            if (uiState.value.cloudSync.isSignedIn) {
+                sync.pushItemsAsync(db.appDao().getAll())
+                sync.pushConfigAsync()
+            }
             _selectedAppId.value = null
             exitMultiSelect()
             _events.emit(VaultEvent.Message("Restored default sample library"))
         }
     }
-}
-
-private object IntentFlagsHelper {
-    fun readWriteFlags(): Int =
-        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 }
